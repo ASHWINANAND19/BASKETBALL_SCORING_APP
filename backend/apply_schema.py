@@ -4,8 +4,10 @@
     export DB_HOST=... DB_PORT=... DB_USER=... DB_PASSWORD=... DB_SSL_CA=ca.pem
     python apply_schema.py
 
+If DB_PASSWORD is not set you are prompted for it (hidden input).
 Reads the same variables as main.py (see .env.example). Idempotent.
 """
+import getpass
 import os
 import ssl
 import sys
@@ -31,11 +33,14 @@ def statements(sql: str):
 
 def main() -> int:
     ca = os.getenv("DB_SSL_CA", "")
+    password = os.getenv("DB_PASSWORD")
+    if password is None:  # not set: ask (input is hidden, nothing is stored)
+        password = getpass.getpass("DB password: ")
     kwargs = dict(
         host=os.getenv("DB_HOST", "127.0.0.1"),
         port=int(os.getenv("DB_PORT", "3306")),
         user=os.getenv("DB_USER", "root"),
-        password=os.getenv("DB_PASSWORD", ""),
+        password=password,
         autocommit=True,
     )
     if ca:
