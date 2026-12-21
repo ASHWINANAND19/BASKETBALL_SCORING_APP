@@ -15,23 +15,54 @@ from fastapi import Request
 from datetime import datetime, timedelta, timezone
 import pymysql
 import ssl
+from fastapi.responses import RedirectResponse
+import os
+from pathlib import Path
+
+try:  # optional: load backend/.env for local development
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass
+
+BASE_DIR = Path(__file__).resolve().parent
+
+def _resolve_path(p: str) -> str:
+    path = Path(p)
+    return str(path if path.is_absolute() else BASE_DIR / path)
+
+# ---- Configuration (environment variables) ----
+DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
+DB_PORT = int(os.getenv("DB_PORT", "3306"))
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_SSL_CA = os.getenv("DB_SSL_CA", "")  # e.g. "ca.pem"; empty = no TLS (local dev)
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ORIGINS",
+        "https://basketball-scoring-app.vercel.app,http://localhost:3000",
+    ).split(",")
+    if o.strip()
+]
+
 
 app = FastAPI()
 
 @app.get("/")
 def root():
     return {"message": "Welcome to the Basketball Scoring App!"}
-    
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://basketball-scoring-app.vercel.app"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Secret key for JWT
-SECRET_KEY = "your_secret_key"
+# Secret key for JWT (set JWT_SECRET in production; the fallback is dev-only)
+SECRET_KEY = os.getenv("JWT_SECRET", "dev-only-insecure-secret")
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -39,21 +70,21 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 # OAuth2 scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
-# Database connection function
+# Database connection function. All settings come from environment variables
+# (see backend/.env.example); nothing secret lives in the source.
 def get_db_connection(database="basketball"):
-    ssl_context = ssl.create_default_context(
-        cafile="ca.pem"  # Make sure this file is in your project root or adjust the path
-    )
-    
-    return pymysql.connect(
-        host="mysql-356c3b73-ashwin-2a3f.g.aivencloud.com",
-        port=13379,
-        user="avnadmin",
-        password="AVNS_64dMPupQiBa5bee9Iz2",  # 🔒 Replace with your real password
+    kwargs = dict(
+        host=DB_HOST,
+        port=DB_PORT,
+        user=DB_USER,
+        password=DB_PASSWORD,
         database=database,
         cursorclass=DictCursor,
-        ssl=ssl_context
     )
+    if DB_SSL_CA:
+        # Resolve relative to this file so it works from any working directory.
+        kwargs["ssl"] = ssl.create_default_context(cafile=_resolve_path(DB_SSL_CA))
+    return pymysql.connect(**kwargs)
 
 # ========== Existing Models ==========
 class UserRequest(BaseModel):
@@ -117,6 +148,8 @@ def create_user_game_table(usid):
                 teamB_name VARCHAR(100) NOT NULL,
                 teamB_players VARCHAR(250) NOT NULL,
                 game_id VARCHAR(50) NOT NULL UNIQUE,
+                teamA_id VARCHAR(50) DEFAULT NULL,
+                teamB_id VARCHAR(50) DEFAULT NULL,
                 status ENUM('yet_to_start', 'paused', 'in_progress', 'finished') DEFAULT 'yet_to_start',
                 winner_team VARCHAR(255) DEFAULT NULL,
                 is_tie BOOLEAN DEFAULT FALSE,
