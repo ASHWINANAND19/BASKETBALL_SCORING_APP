@@ -29,7 +29,7 @@ export function Flip({ side, value }: { side: 'a' | 'b'; value: number }) {
     if (old === value || !card || !front.current || calm()) return
     const up = 'rotateX(98deg)'
     const back = value < old
-    // The extra card shows the higher number: it goes up and away, or comes back over the new one.
+    // The extra card shows the old number: it goes up and away, or the lower card comes back over it.
     const top = back ? front.current : card
     card.textContent = String(old)
     card.hidden = false

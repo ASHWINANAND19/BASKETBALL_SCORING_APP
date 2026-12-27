@@ -1,0 +1,115 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { type FormEvent, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { del, put, type Tournament, type TournamentFields } from '../../api'
+import { useRefresh } from '../../data'
+import { zones } from '../../time'
+import { RulesForm } from '../../ui/forms'
+import { Check, Field, Pick, useAction, useNotices } from '../../ui/kit'
+import { editable } from './Teams'
+
+export function Settings({ t }: { t: Tournament }) {
+  const refresh = useRefresh(t.id)
+  const client = useQueryClient()
+  const go = useNavigate()
+  const { ask, say } = useNotices()
+  const [f, setF] = useState<TournamentFields>(() => editable(t))
+  const [busy, act, error] = useAction()
+  const set = (change: Partial<TournamentFields>) => setF({ ...f, ...change })
+  const send = (e: FormEvent) => {
+    e.preventDefault()
+    void act(async () => {
+      // Sign-up has its own switch, which may have changed since this page opened.
+      await put(`/tournaments/${t.id}`, { ...f, registration_open: t.registration_open })
+      await refresh()
+      void client.invalidateQueries({ queryKey: ['tournaments'] })
+      say('Settings saved')
+    })
+  }
+  const started = t.games.some((g) => g.status !== 'scheduled')
+  return (
+    <div className="settings">
+      <form onSubmit={send}>
+        <Field label="Name" required maxLength={100} value={f.name} error={error?.fields.name} onChange={(e) => set({ name: e.target.value })} />
+        <Field label="About" hint="Shown at the top of the public page: prizes, parking, what to bring.">
+          {(props) => <textarea {...props} maxLength={4000} value={f.description} onChange={(e) => set({ description: e.target.value })} />}
+        </Field>
+        <Field label="Place" maxLength={160} value={f.location} onChange={(e) => set({ location: e.target.value })} />
+        <div className="two">
+          <Field label="First day" type="date" value={f.starts_on ?? ''} onChange={(e) => set({ starts_on: e.target.value || null })} />
+          <Field
+            label="Last day"
+            type="date"
+            min={f.starts_on ?? undefined}
+            value={f.ends_on ?? ''}
+            onChange={(e) => set({ ends_on: e.target.value || null })}
+          />
+        </div>
+        <Field label="Time zone" hint="All times on the schedule are in this zone." error={error?.fields.timezone}>
+          {(props) => (
+            <select {...props} value={f.timezone} onChange={(e) => set({ timezone: e.target.value })}>
+              {[...new Set([f.timezone, ...zones()])].map((z) => (
+                <option key={z} value={z}>
+                  {z.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Check
+          label="Everyone can see this tournament"
+          hint="It has a public page and is listed in Explore. Off: only you and your helpers."
+          checked={f.published}
+          onChange={(published) => set({ published })}
+        />
+        <Pick
+          legend="Player names on public pages"
+          value={f.name_display}
+          options={[
+            ['full', 'Full name'],
+            ['first', 'First name only'],
+            ['number', 'Shirt number only'],
+          ]}
+          onChange={(name_display) => set({ name_display })}
+        />
+        <p className="hint">For young players, show first names or numbers.</p>
+        <RulesForm value={f.rules} onChange={(rules) => set({ rules })} error={error} />
+        {started && <p className="note">Games that have started keep the rules they started with.</p>}
+        {error && (
+          <p className="alert" role="alert">
+            {error.message}
+          </p>
+        )}
+        <div className="row">
+          <button className="btn red" disabled={busy}>
+            {busy ? 'Saving' : 'Save the settings'}
+          </button>
+        </div>
+      </form>
+      {t.role === 'owner' && (
+        <section>
+          <h2>Delete</h2>
+          <p className="soft">Removes the tournament with all its games, results and stats. Your teams stay.</p>
+          <button
+            type="button"
+            className="link danger"
+            onClick={() =>
+              ask({
+                title: `Delete ${t.name}?`,
+                text: 'All games, results and player stats of this tournament are deleted. This cannot be undone.',
+                yes: 'Delete the tournament',
+                run: async () => {
+                  await del(`/tournaments/${t.id}`)
+                  void client.invalidateQueries({ queryKey: ['tournaments'] })
+                  go('/', { replace: true })
+                },
+              })
+            }
+          >
+            Delete this tournament
+          </button>
+        </section>
+      )}
+    </div>
+  )
+}

@@ -12,6 +12,7 @@ const game = (events: GameEvent[] = [], version = 1): Game =>
     version,
     events,
     server_time: Date.now(),
+    offset: 0,
     players: [
       { id: 'a1', side: 'A', name: 'Ann', number: null },
       { id: 'b1', side: 'B', name: 'Bo', number: null },

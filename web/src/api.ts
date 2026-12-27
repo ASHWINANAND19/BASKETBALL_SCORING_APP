@@ -1,6 +1,6 @@
 import type { FoulKind, GameEvent, GameState, Clock, Rules, Side } from './game/rules'
 
-export type { FoulKind, Side }
+export type { Clock, FoulKind, Side }
 export type Role = 'owner' | 'manager' | 'scorer' | null
 
 export interface User {
@@ -74,6 +74,8 @@ export interface Game extends GameSummary {
   events: GameEvent[]
   rosters?: Record<Side, { id: string; name: string; number: string | null }[]>
   server_time: number
+  /** Server time minus this device's time, worked out when the answer arrived. */
+  offset: number
 }
 export interface TableRow {
   rank: number
@@ -181,7 +183,7 @@ export class ApiError extends Error {
   }
   /** The request never got an answer, so trying again later makes sense. */
   get offline() {
-    return this.status === 0 || this.status >= 502
+    return this.status === 0 || (this.status >= 502 && this.code === 'server')
   }
 }
 
@@ -233,8 +235,17 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
       e?.fields,
     )
   }
-  return data as T
+  return stamped(data) as T
 }
+
+/** Notes how far this device's clock is from the server's, which every game clock needs. */
+export function stamped<T>(data: T): T {
+  if (data && typeof data === 'object' && 'server_time' in data)
+    return { ...data, offset: (data.server_time as number) - Date.now() }
+  return data
+}
+
+export const scoringLink = (gameId: string): string | null => scorerToken(`/games/${gameId}`)
 
 export const post = <T>(path: string, body: unknown = {}) => api<T>(path, 'POST', body)
 export const put = <T>(path: string, body: unknown) => api<T>(path, 'PUT', body)

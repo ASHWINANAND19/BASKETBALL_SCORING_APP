@@ -34,8 +34,9 @@ export class ScorerStore {
   private game: Game
   private pending: GameEvent[]
   private offset: number
-  private sending = false
+  private running: Promise<boolean> | null = null
   private offline = false
+  private disposed = false
   private tries = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private listeners = new Set<() => void>()
@@ -47,7 +48,7 @@ export class ScorerStore {
     this.o = options
     this.key = `pending:${game.id}`
     this.game = game
-    this.offset = game.server_time - Date.now()
+    this.offset = game.offset
     this.pending = this.unsent(this.stored())
     this.snapshot = this.build()
   }
@@ -80,16 +81,21 @@ export class ScorerStore {
     if (game.version < this.game.version) return
     // Live updates are the public version: keep what only a scorer is told.
     this.game = { ...game, role: game.role ?? this.game.role, players: game.role ? game.players : this.named(game) }
-    this.offset = game.server_time - Date.now()
+    this.offset = game.offset
     this.pending = this.unsent(this.pending)
     this.changed()
   }
 
   /** Sends what is waiting. Resolves to true once the server has everything. */
-  async flush(): Promise<boolean> {
-    if (this.sending) return false
+  flush(): Promise<boolean> {
+    this.running ??= this.sendAll().finally(() => {
+      this.running = null
+    })
+    return this.running
+  }
+
+  private async sendAll(): Promise<boolean> {
     clearTimeout(this.timer)
-    this.sending = true
     try {
       while (this.pending.length) {
         const game = await this.o.send(this.pending.slice(0, 200))
@@ -102,20 +108,24 @@ export class ScorerStore {
       if (!(e instanceof ApiError)) throw e
       if (e.offline || e.status === 429) {
         this.offline = true
-        this.timer = setTimeout(() => void this.flush(), Math.min(15_000, 1000 * 2 ** this.tries++))
+        if (!this.disposed) this.timer = setTimeout(() => void this.flush(), Math.min(15_000, 1000 * 2 ** this.tries++))
         this.changed()
       } else {
         await this.refused(e)
       }
       return false
-    } finally {
-      this.sending = false
     }
   }
 
+  /** Sends what an earlier visit left behind, and allows retries again. */
+  resume(): void {
+    this.disposed = false
+    if (this.pending.length) void this.flush()
+  }
+
   dispose(): void {
+    this.disposed = true
     clearTimeout(this.timer)
-    this.listeners.clear()
   }
 
   /** The server said no, for example because someone else finished the game. Its copy wins. */
