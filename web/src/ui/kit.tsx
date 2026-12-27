@@ -255,7 +255,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       {question && <Confirm {...question} onClose={() => setQuestion(null)} />}
       <div aria-live="polite">
         {toast && (
-          <p key={toast.n} className={`toast ${toast.bad ? 'bad' : ''}`}>
+          // As a popover it also shows above an open dialog.
+          <p key={toast.n} popover="manual" ref={(el) => el?.showPopover?.()} className={`toast ${toast.bad ? 'bad' : ''}`}>
             {toast.text}
           </p>
         )}

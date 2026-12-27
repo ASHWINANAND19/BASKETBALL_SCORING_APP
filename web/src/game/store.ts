@@ -46,7 +46,8 @@ export class ScorerStore {
 
   constructor(game: Game, options: Options) {
     this.o = options
-    this.key = `pending:${game.id}`
+    // A game that was cleared and started again must not get the old taps.
+    this.key = `pending:${game.id}:${game.started_at}`
     this.game = game
     this.offset = game.offset
     this.pending = this.unsent(this.stored())

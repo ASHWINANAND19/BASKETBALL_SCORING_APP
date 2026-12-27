@@ -1,6 +1,6 @@
 /** Loading and refreshing what the pages show. */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Clock, type Game, type GameSummary, stamped, type Tournament } from './api'
 import { remainingMs } from './game/rules'
 import { useLive } from './live'
@@ -29,7 +29,21 @@ export function useGame(id: string) {
 export function useTournament(id: string) {
   const refresh = useRefresh(id)
   const query = useQuery({ queryKey: tournamentKey(id), queryFn: () => api<Tournament>(`/tournaments/${id}`) })
-  const lost = useLive('tournament', query.data ? id : undefined, refresh)
+  // Spread out, so a full gym of phones does not ask the server in the same instant.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const lost = useLive('tournament', query.data ? id : undefined, () => {
+    timer.current ??= setTimeout(() => {
+      timer.current = undefined
+      void refresh()
+    }, 200 + Math.random() * 1000)
+  })
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      timer.current = undefined
+    },
+    [],
+  )
   return { ...query, lost }
 }
 

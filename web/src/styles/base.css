@@ -725,8 +725,9 @@ dialog[open] {
 .toast {
   position: fixed;
   z-index: 60;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
+  inset: auto auto max(20px, env(safe-area-inset-bottom)) 50%;
+  margin: 0;
+  border: 0;
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100vw - 32px);
@@ -735,7 +736,13 @@ dialog[open] {
   font-weight: 600;
   padding: 14px 20px;
   border-radius: var(--r-card);
-  animation: rise 0.35s var(--ease-out);
+  animation: toast 0.35s var(--ease-out);
+}
+@keyframes toast {
+  from {
+    transform: translate(-50%, 24px);
+    opacity: 0;
+  }
 }
 .toast.bad {
   background: var(--red-edge);

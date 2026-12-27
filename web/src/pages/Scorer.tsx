@@ -1,6 +1,6 @@
 import './scorer.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, type FoulKind, type Game, post, scoringLink, type Side, stamped } from '../api'
 import { gameKey } from '../data'
@@ -239,6 +239,12 @@ function Pad({ first }: { first: Game }) {
     else setLate(false)
   }, [over])
 
+  // The organizer cleared the game: back to choosing who plays.
+  const cleared = game.status === 'scheduled'
+  useEffect(() => {
+    if (cleared) void client.invalidateQueries({ queryKey: gameKey(game.id) })
+  }, [cleared])
+
   const play = (event: NewEvent) => {
     if (!store.add(event)) return
     navigator.vibrate?.(12)
@@ -302,6 +308,8 @@ function Pad({ first }: { first: Game }) {
     addEventListener('keydown', keys)
     return () => removeEventListener('keydown', keys)
   })
+
+  if (cleared) return <Skeleton />
 
   const actions = ACTIONS.filter(
     (a) => (a.key !== 'reb' || game.rules.track_rebounds) && (a.key !== 'ast' || game.rules.track_assists),
@@ -426,7 +434,7 @@ function Pad({ first }: { first: Game }) {
             </p>
           )
         )}
-        <div className={`acts ${pick ? '' : 'off'}`} style={{ '--n': actions.length } as CSSProperties}>
+        <div className={`acts ${pick ? '' : 'off'}`}>
           {actions.map((a) => (
             <button key={a.key} type="button" aria-label={a.name} onClick={() => press(a)}>
               {a.label}

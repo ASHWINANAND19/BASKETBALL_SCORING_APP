@@ -2,6 +2,18 @@
 
 Full technical write-up lives in `docs/rebuild/` (start at `docs/rebuild/README.md`). Read the relevant doc before changing code; the notes below are only the load-bearing facts.
 
+## Two versions live here
+`server/` + `web/` + `shared/` are the **new** app (see `README.md` for running and deploying). `backend/` + `frontend/` are the **old** one, still deployed; everything from "What it is" down describes the old app only.
+
+New app, load-bearing facts:
+- A game is a list of events. `replay()` turns it into state; undo is a `void` event, redo a `restore`. Never store counters. The same engine exists twice, `server/app/services/rules.py` and `web/src/game/rules.ts`; both run `shared/game-cases.json`, so change all three together.
+- Finishing a game fills player lines and moves winners on (`services/games.py`, `brackets.py`); reopening takes that back.
+- `web/src/game/store.ts` holds the scorer's unsent taps in localStorage; `/games/{id}/events` ignores ids it already has, so sending twice is safe.
+- Scoring links need no account: token in the `X-Scorer-Token` header. Everything else uses the httpOnly session cookie.
+- Live updates (`server/app/hub.py`) are in memory: one server process only.
+- Every colour, font and size is a token in `web/src/styles/tokens.css`.
+- Checks: `cd server && uv run ruff check . && uv run pytest -n auto`; `cd web && npm run check && npm test && npm run build`.
+
 ## What it is
 FastAPI + MySQL backend (single file `backend/main.py`) and a Create-React-App SPA (`frontend/src/pages/*`) for scoring 3x3-style basketball games (first to 21), with teams, lifetime player stats, a WebSocket live scoreboard, and a half-finished tournament module.
 
