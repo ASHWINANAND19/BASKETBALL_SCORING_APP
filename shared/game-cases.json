@@ -1,0 +1,3277 @@
+[
+ {
+  "name": "no events",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [],
+  "expect": {
+   "phase": "regular",
+   "needs": null,
+   "A.score": 0,
+   "clock.remaining_ms": 600000
+  }
+ },
+ {
+  "name": "points go to team and player",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1,
+    "player": "A1"
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1,
+    "player": "B2",
+    "free": true
+   }
+  ],
+  "expect": {
+   "A.score": 3,
+   "B.score": 1,
+   "players.A1.points": 3,
+   "players.A1.twos": 1,
+   "players.A1.ones": 1,
+   "players.B2.free_throws": 1,
+   "players.B2.ones": 0
+  }
+ },
+ {
+  "name": "a basket without a player still counts",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   }
+  ],
+  "expect": {
+   "A.score": 2,
+   "players.A1.points": 0
+  }
+ },
+ {
+  "name": "rebounds and assists",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "rebound",
+    "at": 0,
+    "side": "A",
+    "player": "A2"
+   },
+   {
+    "id": "e2",
+    "type": "assist",
+    "at": 0,
+    "side": "A",
+    "player": "A1"
+   }
+  ],
+  "expect": {
+   "players.A2.rebounds": 1,
+   "players.A1.assists": 1
+  }
+ },
+ {
+  "name": "first to 21 decides the game",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e4",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e9",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2,
+    "player": "A1"
+   },
+   {
+    "id": "e10",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "A.score": 21,
+   "needs": "finish",
+   "winner": "A",
+   "decided_by": "target"
+  }
+ },
+ {
+  "name": "no scoring after the game is decided",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e4",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e9",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e10",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e12",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "error": "game_decided"
+ },
+ {
+  "name": "undo removes a basket, redo brings it back",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e3",
+    "type": "void",
+    "at": 0,
+    "target": "e1"
+   },
+   {
+    "id": "e4",
+    "type": "void",
+    "at": 0,
+    "target": "e2"
+   },
+   {
+    "id": "e5",
+    "type": "restore",
+    "at": 0,
+    "target": "e1"
+   }
+  ],
+  "expect": {
+   "A.score": 2
+  }
+ },
+ {
+  "name": "undo can reopen a decided game",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e4",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e9",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e10",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e11",
+    "type": "void",
+    "at": 0,
+    "target": "e10"
+   },
+   {
+    "id": "e12",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "A.score": 20,
+   "B.score": 1,
+   "needs": null
+  }
+ },
+ {
+  "name": "undo needs a target",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "void",
+    "at": 0,
+    "target": "zz"
+   }
+  ],
+  "error": "bad_target"
+ },
+ {
+  "name": "clock runs, stops and resumes from the same time",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "clock_start",
+    "at": 1000
+   },
+   {
+    "id": "e2",
+    "type": "clock_stop",
+    "at": 61000
+   },
+   {
+    "id": "e3",
+    "type": "clock_start",
+    "at": 100000
+   }
+  ],
+  "expect": {
+   "clock.remaining_ms": 540000,
+   "clock.running_since": 100000
+  }
+ },
+ {
+  "name": "starting twice does not restart the clock",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "clock_start",
+    "at": 1000
+   },
+   {
+    "id": "e2",
+    "type": "clock_start",
+    "at": 9000
+   },
+   {
+    "id": "e3",
+    "type": "clock_stop",
+    "at": 11000
+   }
+  ],
+  "expect": {
+   "clock.remaining_ms": 590000,
+   "clock.running_since": null
+  }
+ },
+ {
+  "name": "correcting a running clock",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "clock_start",
+    "at": 0
+   },
+   {
+    "id": "e2",
+    "type": "clock_set",
+    "at": 5000,
+    "remaining_ms": 300000
+   }
+  ],
+  "expect": {
+   "clock.remaining_ms": 300000,
+   "clock.running_since": 5000
+  }
+ },
+ {
+  "name": "time up with a lead",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "clock_start",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "period_end",
+    "at": 600000
+   }
+  ],
+  "expect": {
+   "needs": "finish",
+   "winner": "B",
+   "decided_by": "time",
+   "clock.remaining_ms": 0
+  }
+ },
+ {
+  "name": "time up and tied needs overtime",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "period_end",
+    "at": 0
+   }
+  ],
+  "expect": {
+   "needs": "overtime",
+   "winner": null
+  }
+ },
+ {
+  "name": "a late basket after the clock ran out",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "needs": "finish",
+   "winner": "A",
+   "decided_by": "time"
+  }
+ },
+ {
+  "name": "overtime is won with 2 points",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e3",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e4",
+    "type": "overtime_start",
+    "at": 0
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "phase": "overtime",
+   "period": 2,
+   "needs": "finish",
+   "winner": "B",
+   "decided_by": "overtime",
+   "B.score": 3
+  }
+ },
+ {
+  "name": "one overtime point is not enough",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e3",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e4",
+    "type": "overtime_start",
+    "at": 0
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "needs": null
+  }
+ },
+ {
+  "name": "reaching 21 does not end overtime",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e4",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e9",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e20",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e21",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e22",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e23",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e24",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e25",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e26",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e27",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e28",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e29",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e40",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e41",
+    "type": "overtime_start",
+    "at": 0
+   },
+   {
+    "id": "e42",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "A.score": 21,
+   "needs": null
+  }
+ },
+ {
+  "name": "first-to overtime has no clock",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e3",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e4",
+    "type": "overtime_start",
+    "at": 0
+   },
+   {
+    "id": "e5",
+    "type": "clock_start",
+    "at": 0
+   }
+  ],
+  "error": "no_clock"
+ },
+ {
+  "name": "overtime cannot start early",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "overtime_start",
+    "at": 0
+   }
+  ],
+  "error": "no_overtime"
+ },
+ {
+  "name": "timed overtime, tied again",
+  "rules": {
+   "overtime": "timed"
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e2",
+    "type": "overtime_start",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "period_end",
+    "at": 0
+   }
+  ],
+  "expect": {
+   "needs": "overtime",
+   "period": 2
+  }
+ },
+ {
+  "name": "timed overtime clock",
+  "rules": {
+   "overtime": "timed"
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e2",
+    "type": "overtime_start",
+    "at": 0
+   }
+  ],
+  "expect": {
+   "clock.remaining_ms": 180000
+  }
+ },
+ {
+  "name": "ties can be allowed",
+  "rules": {
+   "overtime": "none"
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "period_end",
+    "at": 0
+   }
+  ],
+  "expect": {
+   "needs": "finish",
+   "winner": null,
+   "decided_by": "time"
+  }
+ },
+ {
+  "name": "win by 2",
+  "rules": {
+   "target_score": 30,
+   "win_by": 2,
+   "score_cap": 35,
+   "minutes": 20
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e4",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e5",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e6",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e7",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e9",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e10",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e11",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e12",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e13",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   },
+   {
+    "id": "e20",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e21",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e22",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e23",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e24",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e25",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e26",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e27",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e28",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e29",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e30",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e31",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e32",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e33",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   },
+   {
+    "id": "e50",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e51",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 2
+   }
+  ],
+  "expect": {
+   "A.score": 30,
+   "B.score": 29,
+   "needs": null
+  }
+ },
+ {
+  "name": "the cap ends a win-by-2 game",
+  "rules": {
+   "target_score": 30,
+   "win_by": 2,
+   "score_cap": 35,
+   "minutes": 20
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e100",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e200",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e101",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e201",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e102",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e202",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e103",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e203",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e104",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e204",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e105",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e205",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e106",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e206",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e107",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e207",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e108",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e208",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e109",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e209",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e110",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e210",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e111",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e211",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e112",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e212",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e113",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e213",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e114",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e214",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e115",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e215",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e116",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e216",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e117",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e217",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e118",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e218",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e119",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e219",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e120",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e220",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e121",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e221",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e122",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e222",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e123",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e223",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e124",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e224",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e125",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e225",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e126",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e226",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e127",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e227",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e128",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e228",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e129",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e229",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e130",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e230",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e131",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e231",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e132",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e232",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e133",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e233",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e50",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "A.score": 35,
+   "needs": "finish",
+   "winner": "A"
+  }
+ },
+ {
+  "name": "sixth team foul gives nothing",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   }
+  ],
+  "expect": {
+   "A.fouls": 6,
+   "award": null
+  }
+ },
+ {
+  "name": "seventh team foul gives 2 free throws",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e6",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   }
+  ],
+  "expect": {
+   "A.fouls": 7,
+   "award.free_throws": 2,
+   "award.possession": false,
+   "award.to": "B"
+  }
+ },
+ {
+  "name": "tenth team foul adds the ball",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e6",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e7",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e8",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e9",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   }
+  ],
+  "expect": {
+   "award.free_throws": 2,
+   "award.possession": true
+  }
+ },
+ {
+  "name": "technical foul",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "technical"
+   }
+  ],
+  "expect": {
+   "A.fouls": 1,
+   "award.free_throws": 1,
+   "award.possession": false
+  }
+ },
+ {
+  "name": "unsportsmanlike foul counts twice",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "B",
+    "kind": "unsportsmanlike",
+    "player": "B1"
+   }
+  ],
+  "expect": {
+   "B.fouls": 2,
+   "award.free_throws": 2,
+   "award.possession": false,
+   "award.to": "A",
+   "players.B1.out": false
+  }
+ },
+ {
+  "name": "second unsportsmanlike foul removes the player",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "B",
+    "kind": "unsportsmanlike",
+    "player": "B1"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "B",
+    "kind": "unsportsmanlike",
+    "player": "B1"
+   }
+  ],
+  "expect": {
+   "players.B1.out": true,
+   "award.possession": true
+  }
+ },
+ {
+  "name": "a removed player cannot score",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "B",
+    "kind": "disqualifying",
+    "player": "B1"
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1,
+    "player": "B1"
+   }
+  ],
+  "error": "player_out"
+ },
+ {
+  "name": "personal fouls do not remove a player by default",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   }
+  ],
+  "expect": {
+   "players.A1.out": false,
+   "players.A1.fouls": 6
+  }
+ },
+ {
+  "name": "a personal foul limit can be set",
+  "rules": {
+   "max_player_fouls": 5
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal",
+    "player": "A1"
+   }
+  ],
+  "expect": {
+   "players.A1.out": true
+  }
+ },
+ {
+  "name": "the award stays during free throws",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e6",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1,
+    "free": true
+   }
+  ],
+  "expect": {
+   "award.free_throws": 2
+  }
+ },
+ {
+  "name": "the award goes when play goes on",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e0",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e1",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e2",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e3",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e4",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e5",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e6",
+    "type": "foul",
+    "at": 0,
+    "side": "A",
+    "kind": "personal"
+   },
+   {
+    "id": "e8",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "award": null
+  }
+ },
+ {
+  "name": "time-out stops the clock",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "clock_start",
+    "at": 0
+   },
+   {
+    "id": "e2",
+    "type": "timeout",
+    "at": 30000,
+    "side": "A"
+   }
+  ],
+  "expect": {
+   "A.timeouts": 1,
+   "clock.remaining_ms": 570000,
+   "clock.running_since": null
+  }
+ },
+ {
+  "name": "one time-out each",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "timeout",
+    "at": 0,
+    "side": "A"
+   },
+   {
+    "id": "e2",
+    "type": "timeout",
+    "at": 0,
+    "side": "A"
+   }
+  ],
+  "error": "no_timeouts"
+ },
+ {
+  "name": "player on the wrong team",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1,
+    "player": "B1"
+   }
+  ],
+  "error": "bad_player"
+ },
+ {
+  "name": "no 3-point baskets",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 3
+   }
+  ],
+  "error": "bad_value"
+ },
+ {
+  "name": "no clock at all",
+  "rules": {
+   "minutes": 0,
+   "target_score": 3
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "needs": "finish"
+  }
+ },
+ {
+  "name": "no cap yet at 34 all",
+  "rules": {
+   "target_score": 30,
+   "win_by": 2,
+   "score_cap": 35,
+   "minutes": 20
+  },
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e100",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e200",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e101",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e201",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e102",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e202",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e103",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e203",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e104",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e204",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e105",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e205",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e106",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e206",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e107",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e207",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e108",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e208",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e109",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e209",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e110",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e210",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e111",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e211",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e112",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e212",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e113",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e213",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e114",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e214",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e115",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e215",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e116",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e216",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e117",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e217",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e118",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e218",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e119",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e219",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e120",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e220",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e121",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e221",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e122",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e222",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e123",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e223",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e124",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e224",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e125",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e225",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e126",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e226",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e127",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e227",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e128",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e228",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e129",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e229",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e130",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e230",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e131",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e231",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e132",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e232",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   },
+   {
+    "id": "e133",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e233",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "A.score": 34,
+   "needs": null
+  }
+ },
+ {
+  "name": "a basket at the horn can turn the game",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   }
+  ],
+  "expect": {
+   "needs": "finish",
+   "winner": "B",
+   "decided_by": "time"
+  }
+ },
+ {
+  "name": "a basket at the horn can force overtime",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "needs": "overtime",
+   "winner": null
+  }
+ },
+ {
+  "name": "putting time back reopens the period",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "clock_set",
+    "at": 0,
+    "remaining_ms": 4000
+   }
+  ],
+  "expect": {
+   "needs": null,
+   "period_over": false,
+   "clock.remaining_ms": 4000
+  }
+ },
+ {
+  "name": "the clock cannot run after the horn",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "clock_start",
+    "at": 0
+   }
+  ],
+  "error": "period_over"
+ }
+]
