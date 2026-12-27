@@ -14,3 +14,8 @@ node_modules/
 # macOS / editors
 .DS_Store
 .vscode/
+
+# build output and tool caches
+dist/
+.pytest_cache/
+.ruff_cache/
