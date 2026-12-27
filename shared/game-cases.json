@@ -3129,5 +3129,149 @@
    "A.score": 34,
    "needs": null
   }
+ },
+ {
+  "name": "a basket at the horn can turn the game",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 2
+   }
+  ],
+  "expect": {
+   "needs": "finish",
+   "winner": "B",
+   "decided_by": "time"
+  }
+ },
+ {
+  "name": "a basket at the horn can force overtime",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "point",
+    "at": 0,
+    "side": "B",
+    "value": 1
+   }
+  ],
+  "expect": {
+   "needs": "overtime",
+   "winner": null
+  }
+ },
+ {
+  "name": "putting time back reopens the period",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "clock_set",
+    "at": 0,
+    "remaining_ms": 4000
+   }
+  ],
+  "expect": {
+   "needs": null,
+   "period_over": false,
+   "clock.remaining_ms": 4000
+  }
+ },
+ {
+  "name": "the clock cannot run after the horn",
+  "rules": {},
+  "roster": {
+   "A1": "A",
+   "A2": "A",
+   "A3": "A",
+   "B1": "B",
+   "B2": "B",
+   "B3": "B"
+  },
+  "events": [
+   {
+    "id": "e1",
+    "type": "point",
+    "at": 0,
+    "side": "A",
+    "value": 1
+   },
+   {
+    "id": "e2",
+    "type": "period_end",
+    "at": 0
+   },
+   {
+    "id": "e3",
+    "type": "clock_start",
+    "at": 0
+   }
+  ],
+  "error": "period_over"
  }
 ]

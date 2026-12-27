@@ -132,7 +132,8 @@ def apply(rules: Rules, roster: dict[str, str], s: dict, e: dict) -> None:
     kind, at = e["type"], e["at"]
     if kind not in PLAY | CLOCK:
         raise RuleError("unknown_event", "That action is not known.")
-    if s["needs"] == "finish":
+    # After the horn a late basket or a clock correction may still come in.
+    if s["needs"] == "finish" and not s["period_over"]:
         raise RuleError("game_decided", "The game is decided. Finish it, or undo the last action.")
 
     if kind in PLAY:

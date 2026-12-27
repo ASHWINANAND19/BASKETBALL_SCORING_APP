@@ -1,0 +1,69 @@
+/* GameScorer design tokens, direction 1. Change a value here and the whole site follows.
+   One light theme. Ink surfaces (big screen, scorer dock, live strip) are part of it, not a dark mode. */
+:root {
+  color-scheme: light;
+
+  /* court */
+  --sky: #8ec8f7;        /* the ground: landing, scorer, page headers */
+  --sky-light: #d3eafd;  /* sky, hover on white rows inside colour bands */
+  --sky-court: #79bbf2;  /* court rectangle in court drawings */
+  --sky-deep: #5fa9ec;   /* inside the arc */
+  --mist: #edf3fa;       /* quiet fills on white: chips, unselected tabs, bar tracks */
+
+  /* the two cards */
+  --red: #d42c17;        /* home side, and the one main action of a page */
+  --red-hover: #e03620;
+  --red-edge: #a81e0d;   /* card thickness, error text on white */
+  --blue: #1b2fa0;       /* guest side, second action, selected choices */
+  --blue-hover: #243bbd;
+  --blue-edge: #121f70;
+
+  /* paper and ink */
+  --paper: #ffffff;
+  --ink: #14122e;        /* text, and dark surfaces */
+  --ink-raised: #33304f; /* buttons on ink */
+  --ink-soft: #4a4866;   /* second text on white. Not on sky, use ink there */
+  --line: #d9deea;       /* row dividers on white */
+  --control: #7e86a0;    /* outline of inputs, 3:1 on white */
+  --white-edge: #a9bed2; /* card thickness of a white button */
+  --on-ink-line: rgb(255 255 255 / 0.22);
+  --on-sky-fill: rgb(255 255 255 / 0.45);
+  --shade: rgb(20 18 46 / 0.2); /* flat shadow shapes in drawings */
+
+  /* type */
+  --font-head: "Big Shoulders Display Variable", "Arial Narrow", Impact, sans-serif;
+  --font-body: "Onest Variable", system-ui, sans-serif;
+  --head-weight: 900;
+  --head-leading: 0.92;
+  --text-hero: clamp(3.125rem, 7.1vw, 7rem);
+  --text-page: clamp(2.875rem, 6vw, 5.5rem);
+  --text-section: clamp(2.25rem, 3.8vw, 3.375rem);
+  --text-card: 1.625rem;
+  --text-lede: clamp(1.0625rem, 1.4vw, 1.25rem);
+  --text-body: 1.0625rem;
+  --text-small: 0.9375rem;
+  --text-tiny: 0.875rem; /* the smallest size anywhere, apart from 13px foul counts in the scorer */
+
+  /* space: 4px steps */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 36px; --s7: 56px; --s8: 90px;
+  --gutter: max(20px, 5vw);
+  --band: clamp(72px, 10vw, 150px);
+  --content: 1280px;
+  --tap: 44px;
+
+  /* shape */
+  --r-card: 5px;   /* buttons, inputs, tiles */
+  --r-panel: 8px;  /* panels, dialogs */
+  --r-tick: 2px;   /* foul pips, team marks, bars */
+  --edge: 5px;     /* how thick a pressable card is */
+
+  /* motion */
+  --t-press: 50ms;
+  --t-quick: 160ms;
+  --t-turn: 460ms;      /* a card going over the rings */
+  --t-turn-back: 380ms; /* and coming back on undo */
+  --t-settle: 600ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-turn: cubic-bezier(0.6, 0, 0.2, 1);
+  --stagger: 70ms;      /* between cards, 8 at most */
+}
