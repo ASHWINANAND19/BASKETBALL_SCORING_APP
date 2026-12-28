@@ -1,9 +1,9 @@
 /** Pages people reach from a link they were sent. */
 import './games.css'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { api, type GameSummary, post, rememberScorer } from '../api'
+import { api, type GameSummary, type LeagueRef, post, rememberScorer } from '../api'
 import { useMe } from '../auth'
 import { byDay } from '../data'
 import { dateRange, dayOf, myZone } from '../time'
@@ -26,6 +26,7 @@ const Page = ({ title, children }: { title: string; children: ReactNode }) => {
 interface Opened {
   role: 'manager' | 'scorer' | 'court' | 'game'
   tournament: { id: string; name: string } | null
+  league: LeagueRef | null
   games: GameSummary[]
   timezone?: string | null
   court?: string
@@ -94,23 +95,24 @@ export function ScorerLink() {
   )
 }
 
-/** An invitation to help run a tournament. */
+/** An invitation to help run a tournament or a league. */
 export function Join() {
   const { token = '' } = useParams()
   const me = useMe()
   const go = useNavigate()
+  const client = useQueryClient()
   const [busy, act, error] = useAction()
   const link = useQuery({ queryKey: ['link', token], queryFn: () => api<Opened>(`/links/${token}`) })
   if (link.error) return <Failed error={link.error} retry={link.refetch} />
   if (!link.data || me.isPending) return <Skeleton />
-  const { role, tournament } = link.data
+  const { role, tournament, league } = link.data
   if (role === 'court' || role === 'game') return <ScorerLink />
   return (
-    <Page title={`Help run ${tournament?.name}`}>
+    <Page title={`Help run ${(league ?? tournament)?.name}`}>
       <p>
         {role === 'manager'
-          ? 'You are invited as an organizer. You can change teams, the draw, the schedule and results.'
-          : 'You are invited as a scorer. You can score every game of this tournament.'}
+          ? `You are invited as an organizer. You can change teams, the draw, the schedule and results${league ? ' of every tournament in the league' : ''}.`
+          : `You are invited as a scorer. You can score every game of this ${league ? 'league' : 'tournament'}.`}
       </p>
       {error && <p className="alert">{error.message}</p>}
       <div className="row">
@@ -121,8 +123,9 @@ export function Join() {
             disabled={busy}
             onClick={() =>
               act(async () => {
-                const { tournament_id } = await post<{ tournament_id: string }>(`/links/${token}/accept`)
-                go(`/t/${tournament_id}`, { replace: true })
+                const joined = await post<{ tournament_id: string | null; league: string | null }>(`/links/${token}/accept`)
+                for (const key of ['tournaments', 'leagues', 'league', 'tournament']) void client.invalidateQueries({ queryKey: [key] })
+                go(joined.league ? `/l/${joined.league}` : `/t/${joined.tournament_id}`, { replace: true })
               })
             }
           >

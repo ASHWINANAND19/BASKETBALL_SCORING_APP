@@ -8,7 +8,7 @@ from sqlalchemy import text
 from . import errors
 from .config import get_settings
 from .deps import COOKIE, Db
-from .routers import auth, games, teams, tournaments
+from .routers import auth, games, leagues, teams, tournaments
 
 app = FastAPI(title="3v3 tournament API")
 errors.install(app)
@@ -33,7 +33,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-Scorer-Token"],
 )
 
-for module in (auth, teams, tournaments, games):
+for module in (auth, teams, tournaments, games, leagues):
     app.include_router(module.router)
 
 

@@ -5,7 +5,7 @@ from collections import defaultdict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import AccessLink, Category, Entry, Game, GamePlayer, Player, Team, Tournament, User
+from .models import AccessLink, Category, Entry, Game, GamePlayer, League, Player, Team, Tournament, User
 from .services.brackets import pool_table
 
 ORDINAL = {1: "1st", 2: "2nd", 3: "3rd"}
@@ -43,7 +43,23 @@ def team_view(t: Team, user: User | None) -> dict:
     }
 
 
+def league_view(league: League) -> dict:
+    return {
+        "id": league.id,
+        "slug": league.slug,
+        "name": league.name,
+        "color": league.color,
+        "logo": f"/api/leagues/{league.id}/logo?v={league.logo_version}" if league.logo_version else None,
+    }
+
+
+def league_of(t: Tournament, role: str | None) -> dict | None:
+    """A league that is still private stays unnamed on its public tournaments."""
+    return league_view(t.league) if t.league and (t.league.published or role) else None
+
+
 def tournament_view(t: Tournament, role: str | None) -> dict:
+    league = league_of(t, role)
     out = {
         "id": t.id,
         "name": t.name,
@@ -56,7 +72,8 @@ def tournament_view(t: Tournament, role: str | None) -> dict:
         "name_display": t.name_display,
         "rules": t.rules,
         "registration_open": t.registration_open,
-        "organizer": t.owner.name,
+        "organizer": league["name"] if league else t.owner.name,
+        "league": league,
         "role": role,
         "courts": [{"id": c.id, "name": c.name} for c in t.courts],
     }
@@ -151,7 +168,13 @@ def game_detail(db: Session, g: Game, role: str | None) -> dict:
     out = {
         **game_summary(g, names),
         "role": role,
-        "tournament": {"id": g.tournament.id, "name": g.tournament.name} if g.tournament else None,
+        "tournament": {
+            "id": g.tournament.id,
+            "name": g.tournament.name,
+            "league": league_of(g.tournament, role),
+        }
+        if g.tournament
+        else None,
         "category": g.category.name if g.category else None,
         "rules": g.rules,
         "state": g.state,

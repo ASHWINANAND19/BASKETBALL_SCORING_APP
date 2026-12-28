@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { api, type GameSummary, type TournamentCard } from '../api'
+import { api, type GameSummary, type LeagueCard, type TournamentCard } from '../api'
 import { useMe } from '../auth'
 import { myZone } from '../time'
-import { TournamentRows } from '../ui/cards'
+import { LeagueRows, TournamentRows } from '../ui/cards'
 import { Foot } from '../ui/Foot'
 import { GameRow } from '../ui/games'
 import { Empty, Failed, Skeleton, useTitle } from '../ui/kit'
@@ -13,6 +13,7 @@ export default function Home() {
   const me = useMe()
   const tournaments = useQuery({ queryKey: ['tournaments'], queryFn: () => api<TournamentCard[]>('/tournaments') })
   const friendlies = useQuery({ queryKey: ['friendlies'], queryFn: () => api<GameSummary[]>('/games') })
+  const leagues = useQuery({ queryKey: ['leagues'], queryFn: () => api<LeagueCard[]>('/leagues') })
   useTitle('My games')
   if (tournaments.isError) return <Failed error={tournaments.error} retry={tournaments.refetch} />
   if (!tournaments.data) return <Skeleton />
@@ -51,6 +52,18 @@ export default function Home() {
                 </Empty>
               )}
             </section>
+            {leagues.data && (
+              <section>
+                <h2>Leagues</h2>
+                <LeagueRows items={leagues.data} />
+                <p className="soft" style={{ margin: '14px 0 6px' }}>
+                  A league puts several tournaments under one name, with its own page, staff and rankings.
+                </p>
+                <Link className="link" to="/leagues/new">
+                  Start a league
+                </Link>
+              </section>
+            )}
           </div>
         </div>
       </div>

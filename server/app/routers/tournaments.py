@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select
 
-from ..deps import Db, MaybeMe, Me, managed_category, managed_tournament, tournament_role
+from ..deps import Db, MaybeMe, Me, managed_category, managed_league, managed_tournament, tournament_role
 from ..errors import conflict, forbidden, invalid, not_found
 from ..hub import hub
 from ..models import (
@@ -17,6 +17,8 @@ from ..models import (
     Game,
     GamePlayer,
     Helper,
+    League,
+    LeagueMember,
     Team,
     Tournament,
 )
@@ -28,6 +30,8 @@ from ..views import (
     category_view,
     entry_view,
     game_summary,
+    league_of,
+    league_view,
     link_view,
     shown_name,
     stat_line,
@@ -65,6 +69,14 @@ class TournamentIn(BaseModel):
         if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
             raise ValueError("The last day cannot be before the first.")
         return self
+
+
+class NewTournament(TournamentIn):
+    league_id: str | None = None
+
+
+class LeagueChoice(BaseModel):
+    league_id: str | None
 
 
 class CategoryIn(BaseModel):
@@ -162,15 +174,22 @@ def _full(db: Db, t: Tournament, role: str | None) -> dict:
 @router.get("/tournaments")
 def my_tournaments(user: Me, db: Db):
     helped = select(Helper.tournament_id).where(Helper.user_id == user.id)
+    staffed = select(LeagueMember.league_id).where(LeagueMember.user_id == user.id)
     rows = db.scalars(
         select(Tournament)
-        .where(or_(Tournament.owner_id == user.id, Tournament.id.in_(helped)))
+        .where(
+            or_(
+                Tournament.owner_id == user.id,
+                Tournament.id.in_(helped),
+                Tournament.league_id.in_(staffed),
+            )
+        )
         .order_by(Tournament.created_at.desc())
     )
-    return [_card(db, t, tournament_role(db, t, user)) for t in rows]
+    return [tournament_card(db, t, tournament_role(db, t, user)) for t in rows]
 
 
-def _card(db: Db, t: Tournament, role: str | None) -> dict:
+def tournament_card(db: Db, t: Tournament, role: str | None) -> dict:
     counts = dict(
         db.execute(
             select(Game.status, func.count()).where(Game.tournament_id == t.id).group_by(Game.status)
@@ -190,6 +209,7 @@ def _card(db: Db, t: Tournament, role: str | None) -> dict:
         "ends_on": t.ends_on,
         "published": t.published,
         "role": role,
+        "league": league_of(t, role),
         "teams": teams,
         "games": sum(counts.values()),
         "live": counts.get("live", 0),
@@ -203,8 +223,9 @@ def explore(db: Db, q: str = "", page: int = 1):
     query = select(Tournament).where(Tournament.published)
     if q.strip():
         text = q.strip()[:80]
-        query = query.where(
+        query = query.outerjoin(League, (League.id == Tournament.league_id) & League.published).where(
             or_(
+                League.name.contains(text, autoescape=True),
                 Tournament.name.contains(text, autoescape=True),
                 Tournament.location.contains(text, autoescape=True),
             )
@@ -216,16 +237,17 @@ def explore(db: Db, q: str = "", page: int = 1):
         .offset((page - 1) * size)
         .limit(size + 1)
     ).all()
-    return {"items": [_card(db, t, None) for t in rows[:size]], "more": len(rows) > size}
+    return {"items": [tournament_card(db, t, None) for t in rows[:size]], "more": len(rows) > size}
 
 
 @router.post("/tournaments", status_code=201)
-def create(body: TournamentIn, user: Me, db: Db):
-    t = Tournament(owner_id=user.id, **body.model_dump())
+def create(body: NewTournament, user: Me, db: Db):
+    league = managed_league(db, body.league_id, user) if body.league_id else None
+    t = Tournament(owner_id=league.owner_id if league else user.id, **body.model_dump())
     t.courts = [Court(name="Court 1")]
     db.add(t)
     db.commit()
-    return tournament_view(t, "owner")
+    return tournament_view(t, tournament_role(db, t, user))
 
 
 @router.get("/tournaments/{tournament_id}")
@@ -250,6 +272,19 @@ def edit(tournament_id: str, body: TournamentIn, tasks: BackgroundTasks, user: M
     db.commit()
     changed(tasks, t.id)
     return tournament_view(t, tournament_role(db, t, user))
+
+
+@router.put("/tournaments/{tournament_id}/league")
+def set_league(tournament_id: str, body: LeagueChoice, tasks: BackgroundTasks, user: Me, db: Db):
+    """Moves a tournament into a league, which hands it to the league's owner, or takes it out."""
+    t = managed_tournament(db, tournament_id, user, owner=True)
+    league = managed_league(db, body.league_id, user) if body.league_id else None
+    t.league = league
+    if league:
+        t.owner_id = league.owner_id
+    db.commit()
+    changed(tasks, t.id)
+    return {"ok": True}
 
 
 @router.delete("/tournaments/{tournament_id}", status_code=204)
@@ -308,12 +343,14 @@ def add_entry(category_id: str, body: EntryIn, tasks: BackgroundTasks, user: Me,
     _not_drawn(c)
     if body.team_id:
         team = db.get(Team, body.team_id)
-        if not team or team.owner_id != user.id or team.archived:
+        usable = team and (team.owner_id == user.id or _in_league(db, team, c.tournament.league_id))
+        if not usable or team.archived:
             raise not_found("That team")
     elif body.name:
-        team = Team(owner_id=user.id, name=body.name, members=[])
+        owner = _team_owner(c.tournament, user)
+        team = Team(owner_id=owner, name=body.name, members=[])
         db.add(team)
-        set_members(db, team, body.players, user.id)
+        set_members(db, team, body.players, user.id, owner)
         db.flush()
     else:
         raise invalid("no_team", "Choose a team or type a new name.")
@@ -321,6 +358,28 @@ def add_entry(category_id: str, body: EntryIn, tasks: BackgroundTasks, user: Me,
     db.commit()
     changed(tasks, c.tournament_id)
     return entry_view(entry, True, "full")
+
+
+def _team_owner(t: Tournament, user) -> str:
+    """What staff type in for a league belongs to the league's owner, so it outlasts them."""
+    return t.owner_id if t.league_id else user.id
+
+
+def _in_league(db: Db, team: Team, league_id: str | None) -> bool:
+    if not league_id:
+        return False
+    return bool(db.scalar(league_teams(league_id).where(Team.id == team.id)))
+
+
+def league_teams(league_id: str):
+    """Teams that have taken part in any tournament of the league."""
+    entered = (
+        select(Entry.team_id)
+        .join(Category)
+        .join(Tournament)
+        .where(Tournament.league_id == league_id, Entry.status == "approved")
+    )
+    return select(Team).where(Team.id.in_(entered), Team.archived.is_(False))
 
 
 def _not_drawn(c: Category) -> None:
@@ -361,7 +420,7 @@ def edit_entry(entry_id: str, body: EntryEdit, tasks: BackgroundTasks, user: Me,
     if body.team:
         # Organizers fix rosters on the day, even for teams that signed themselves up.
         e.team.name = body.team.name
-        set_members(db, e.team, body.team.players, user.id)
+        set_members(db, e.team, body.team.players, user.id, _team_owner(c.tournament, user))
     db.commit()
     changed(tasks, c.tournament_id)
     return entry_view(e, True, "full")
@@ -560,6 +619,8 @@ def revoke_link(token: str, user: Me, db: Db):
     link = db.get(AccessLink, token)
     if link and link.tournament_id:
         managed_tournament(db, link.tournament_id, user, owner=link.role == "manager")
+    elif link and link.league_id:
+        managed_league(db, link.league_id, user, owner=True)
     elif not link or link.created_by != user.id:
         raise not_found("That link")
     db.delete(link)
@@ -573,7 +634,12 @@ def open_link(token: str, request: Request, db: Db):
     if not link:
         raise not_found("That link")
     t = db.get(Tournament, link.tournament_id) if link.tournament_id else None
-    out = {"role": link.role, "tournament": {"id": t.id, "name": t.name} if t else None, "games": []}
+    out = {
+        "role": link.role,
+        "tournament": {"id": t.id, "name": t.name} if t else None,
+        "league": league_view(db.get(League, link.league_id)) if link.league_id else None,
+        "games": [],
+    }
     if link.role in ("court", "game"):
         match = Game.court_id == link.court_id if link.role == "court" else Game.id == link.game_id
         games = db.scalars(
@@ -592,15 +658,24 @@ def accept_link(token: str, user: Me, db: Db):
     link = db.get(AccessLink, token)
     if not link or link.role not in ("manager", "scorer"):
         raise not_found("That invitation")
+    if link.league_id:
+        league = db.get(League, link.league_id)
+        _join(db, LeagueMember, "league_id", league, user, link.role)
+        return {"tournament_id": None, "league": league.slug}
     t = db.get(Tournament, link.tournament_id)
-    if t.owner_id != user.id:
-        h = db.get(Helper, (t.id, user.id))
-        if not h:
-            db.add(Helper(tournament_id=t.id, user_id=user.id, role=link.role))
-        elif link.role == "manager":
-            h.role = "manager"
-        db.commit()
-    return {"tournament_id": t.id}
+    _join(db, Helper, "tournament_id", t, user, link.role)
+    return {"tournament_id": t.id, "league": None}
+
+
+def _join(db: Db, kind: type[Helper] | type[LeagueMember], key: str, place, user, role: str) -> None:
+    if place.owner_id == user.id:
+        return
+    known = db.get(kind, (place.id, user.id))
+    if not known:
+        db.add(kind(**{key: place.id}, user_id=user.id, role=role))
+    elif role == "manager":
+        known.role = role
+    db.commit()
 
 
 # Team registration, no account needed
@@ -616,13 +691,15 @@ def _registration(db: Db, code: str) -> Tournament:
 @router.get("/register/{code}")
 def registration_page(code: str, db: Db):
     t = _registration(db, code)
+    league = league_of(t, None)
     return {
         "name": t.name,
         "description": t.description,
         "location": t.location,
         "starts_on": t.starts_on,
         "ends_on": t.ends_on,
-        "organizer": t.owner.name,
+        "organizer": league["name"] if league else t.owner.name,
+        "league": league,
         "open": t.registration_open,
         "roster_min": t.rules["roster_min"],
         "roster_max": t.rules["roster_max"],

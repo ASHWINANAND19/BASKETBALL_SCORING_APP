@@ -88,7 +88,10 @@ export function People({ t }: { t: Tournament }) {
       </section>
       <section>
         <h2>Helpers</h2>
-        <p className="soft">People with an account who help run the whole tournament.</p>
+        <p className="soft">
+          People with an account who help run the whole tournament.
+          {t.league && ` The staff of ${t.league.name} can do so already.`}
+        </p>
         <ul className="rows">
           {data.helpers.map((h) => (
             <li key={h.user_id}>

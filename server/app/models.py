@@ -4,6 +4,7 @@ never kept as running counters, so nothing can be counted twice."""
 from datetime import date, datetime
 
 from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, UtcDateTime, new_id, utcnow
@@ -80,10 +81,46 @@ class TeamPlayer(Base):
     player: Mapped[Player] = relationship(lazy="joined")
 
 
+class League(Base):
+    """A shared space for many tournaments, with its own name, colour and staff."""
+
+    __tablename__ = "leagues"
+    id: Mapped[str] = pk()
+    owner_id: Mapped[str] = fk("users.id")
+    slug: Mapped[str] = mapped_column(String(40), unique=True)  # its web address
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(Text, default="")
+    color: Mapped[str] = mapped_column(String(7))
+    published: Mapped[bool] = mapped_column(Boolean, default=False)
+    logo_version: Mapped[str | None] = mapped_column(String(12))  # null means no logo
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class LeagueLogo(Base):
+    __tablename__ = "league_logos"
+    league_id: Mapped[str] = mapped_column(ID, ForeignKey("leagues.id", ondelete="CASCADE"), primary_key=True)
+    media_type: Mapped[str] = mapped_column(String(20))
+    data: Mapped[bytes] = mapped_column(MEDIUMBLOB)
+
+
+class LeagueMember(Base):
+    """Staff of a league. Their role counts in every tournament of the league."""
+
+    __tablename__ = "league_members"
+    league_id: Mapped[str] = mapped_column(ID, ForeignKey("leagues.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    role: Mapped[str] = mapped_column(String(10))  # manager | scorer
+    user: Mapped[User] = relationship(lazy="joined")
+
+
 class Tournament(Base):
     __tablename__ = "tournaments"
     id: Mapped[str] = pk()
+    # A league's tournaments always belong to the owner of the league, whoever made them.
     owner_id: Mapped[str] = fk("users.id")
+    league_id: Mapped[str | None] = fk("leagues.id", ondelete="SET NULL")
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(Text, default="")
     location: Mapped[str] = mapped_column(String(160), default="")
@@ -98,6 +135,7 @@ class Tournament(Base):
     registration_code: Mapped[str] = mapped_column(String(24), unique=True, default=lambda: new_id(16))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     owner: Mapped[User] = relationship()
+    league: Mapped[League | None] = relationship()
     categories: Mapped[list["Category"]] = relationship(
         order_by="Category.position", cascade="all, delete-orphan"
     )
@@ -117,12 +155,14 @@ class Helper(Base):
 
 
 class AccessLink(Base):
-    """A shareable link. role=manager/scorer adds the signed-in visitor as a helper;
+    """A shareable link. role=manager/scorer adds the signed-in visitor as a helper
+    of the tournament, or as staff of the league;
     role=court/game lets anyone holding it score that court or game without an account."""
 
     __tablename__ = "access_links"
     token: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id(28))
     tournament_id: Mapped[str | None] = fk("tournaments.id")
+    league_id: Mapped[str | None] = fk("leagues.id")
     role: Mapped[str] = mapped_column(String(10))
     court_id: Mapped[str | None] = fk("courts.id")
     game_id: Mapped[str | None] = fk("games.id")

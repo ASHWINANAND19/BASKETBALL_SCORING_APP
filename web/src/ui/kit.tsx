@@ -69,12 +69,16 @@ export function Pips({ fouls, bonus, double }: { fouls: number; bonus: number; d
 }
 
 /** A cropped piece of the court, behind page headers. */
-export function Court({ className = 'court' }: { className?: string }) {
+export function Court({ className = 'court', plain }: { className?: string; plain?: boolean }) {
   return (
     <svg className={className} viewBox="0 0 1500 560" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">
-      <path fill="var(--sky-deep)" d="M790 0v150a340 340 0 0 0 660 0V0z" />
-      <path fill="var(--red)" d="M998 0h245v290H998z" />
-      <g fill="none" stroke="#fff" strokeWidth="5">
+      {!plain && (
+        <>
+          <path fill="var(--sky-deep)" d="M790 0v150a340 340 0 0 0 660 0V0z" />
+          <path fill="var(--red)" d="M998 0h245v290H998z" />
+        </>
+      )}
+      <g fill="none" stroke="#fff" strokeWidth="5" opacity={plain ? 0.5 : undefined}>
         <path d="M998 0v290h245V0M1030 290a90 90 0 0 0 181 0M790 0v150a340 340 0 0 0 660 0V0" />
       </g>
     </svg>

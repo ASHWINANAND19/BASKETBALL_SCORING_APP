@@ -1,11 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router'
 import { api, type Category, type CategoryFields, del, type Entry, patch, post, put, type Team, type Tournament } from '../../api'
 import { useRefresh } from '../../data'
 import { NumberField, TeamForm } from '../../ui/forms'
-import { Check, CopyButton, Dialog, Empty, Field, Pick, Seg, useAction, useNotices } from '../../ui/kit'
+import { Check, CopyButton, Dialog, Empty, Field, Pick as Choice, Seg, useAction, useNotices } from '../../ui/kit'
 import { FORMATS, poolsFor } from '../NewTournament'
+
+type Known = Pick<Team, 'id' | 'name'> & { players: { id: string; name: string }[] }
 
 export function TeamsAndDraw({ t }: { t: Tournament }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -54,6 +56,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 
 function CategoryPanel({ t, c }: { t: Tournament; c: Category }) {
   const refresh = useRefresh(t.id)
+  const client = useQueryClient()
   const { ask, say } = useNotices()
   const [busy, act, error] = useAction()
   const [open, setOpen] = useState<'format' | 'add' | Entry | null>(null)
@@ -263,7 +266,7 @@ function CategoryPanel({ t, c }: { t: Tournament; c: Category }) {
       )}
       {open === 'add' && (
         <Dialog title="Add a team" onClose={() => setOpen(null)}>
-          <AddTeam c={c} added={refresh} onClose={() => setOpen(null)} />
+          <AddTeam t={t} c={c} added={() => Promise.all([refresh(), client.invalidateQueries({ queryKey: ['league-teams'] })])} onClose={() => setOpen(null)} />
         </Dialog>
       )}
       {open && typeof open === 'object' && (
@@ -352,7 +355,7 @@ function CategoryForm({ t, c, onDone }: { t: Tournament; c?: Category; onDone: (
         <p className="note">The draw is made. Clear it to change the format.</p>
       ) : (
         <>
-          <Pick legend="Format" value={f.format} options={FORMATS} onChange={(format) => set({ format })} />
+          <Choice legend="Format" value={f.format} options={FORMATS} onChange={(format) => set({ format })} />
           {f.format === 'pools_knockout' && (
             <div className="two">
               <NumberField
@@ -419,28 +422,31 @@ function CategoryForm({ t, c, onDone }: { t: Tournament; c?: Category; onDone: (
   )
 }
 
-function AddTeam({ c, added, onClose }: { c: Category; added: () => Promise<unknown>; onClose: () => void }) {
-  const [how, setHow] = useState<'new' | 'mine'>('new')
+function AddTeam({ t, c, added, onClose }: { t: Tournament; c: Category; added: () => Promise<unknown>; onClose: () => void }) {
+  const [how, setHow] = useState<'new' | 'mine' | 'league'>('new')
   const [again, setAgain] = useState(0)
   const { say } = useNotices()
   const [busy, act, error] = useAction()
-  const mine = useQuery({ queryKey: ['teams'], queryFn: () => api<Team[]>('/teams') })
+  const mine = useQuery({ queryKey: ['teams'], queryFn: () => api<Known[]>('/teams') })
+  const league = useQuery({
+    queryKey: ['league-teams', t.league?.id],
+    queryFn: () => api<Known[]>(`/leagues/${t.league!.id}/teams`),
+    enabled: !!t.league,
+  })
   const entered = new Set(c.entries.map((e) => e.team.id))
-  const free = (mine.data ?? []).filter((x) => !entered.has(x.id))
+  const notYet = (teams: Known[] | undefined) => (teams ?? []).filter((x) => !entered.has(x.id))
+  const known = { mine: notYet(mine.data), league: notYet(league.data) }
+  const listed = how === 'new' ? [] : known[how]
+  const choices: [typeof how, string][] = [['new', 'New team']]
+  if (known.league.length) choices.push(['league', 'Played in this league'])
+  if (known.mine.length) choices.push(['mine', 'One of my teams'])
   return (
     <>
-      {free.length > 0 && (
-        <Seg
-          label="Which team"
-          value={how}
-          options={[
-            ['new', 'New team'],
-            ['mine', 'One of my teams'],
-          ]}
-          onChange={setHow}
-        />
+      {choices.length > 1 && <Seg label="Which team" value={listed.length ? how : 'new'} options={choices} onChange={setHow} />}
+      {t.league && how === 'new' && choices.length > 1 && (
+        <p className="hint">Has the team played in the league before? Choose it from the list, so its results add up in the rankings.</p>
       )}
-      {how === 'new' || !free.length ? (
+      {!listed.length ? (
         <TeamForm
           key={again}
           save="Add the team"
@@ -456,7 +462,7 @@ function AddTeam({ c, added, onClose }: { c: Category; added: () => Promise<unkn
         <>
           {error && <p className="alert">{error.message}</p>}
           <ul className="rows">
-            {free.map((x) => (
+            {listed.map((x) => (
               <li key={x.id}>
                 <div>
                   <b>{x.name}</b>

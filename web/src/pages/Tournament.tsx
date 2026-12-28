@@ -5,9 +5,10 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { api, type Category, type GameSummary, type Leader, type Tournament } from '../api'
 import { byDay, useGame, useTournament } from '../data'
 import { dateRange, dayOf, timeOf } from '../time'
+import { Banner, LeagueMark } from '../ui/Banner'
 import { Foot } from '../ui/Foot'
 import { Bracket, GameClock, GameRow, Leaders, rulesText, Tables } from '../ui/games'
-import { Court, Empty, Failed, Flip, Seg, ShareButton, Skeleton, useTitle } from '../ui/kit'
+import { Empty, Failed, Flip, Seg, ShareButton, Skeleton, useTitle } from '../ui/kit'
 
 export default function TournamentPage() {
   const { id = '' } = useParams()
@@ -23,31 +24,29 @@ export default function TournamentPage() {
   const manage = t.role === 'owner' || t.role === 'manager'
   return (
     <>
-      <section className="ehead">
-        <Court />
-        <div className="in">
-          <p>{when || `By ${t.organizer}`}</p>
-          <h1>{t.name}</h1>
-          {t.description && <p className="about">{t.description}</p>}
-          <div className="row">
-            {manage && (
-              <Link className="btn red" to={`/t/${id}/manage`}>
-                Manage
-              </Link>
-            )}
-            {t.games.length > 0 && (
-              <Link className="btn white" to={`/t/${id}/screen`}>
-                Big screen
-              </Link>
-            )}
-            {t.published ? (
-              <ShareButton title={t.name} path={`/t/${id}`} className="btn white" />
-            ) : (
-              <span className="tag">Only you and your helpers can see this</span>
-            )}
-          </div>
+      <Banner league={t.league}>
+        {t.league && <LeagueMark league={t.league} />}
+        <p>{when || `By ${t.organizer}`}</p>
+        <h1>{t.name}</h1>
+        {t.description && <p className="about">{t.description}</p>}
+        <div className="row">
+          {manage && (
+            <Link className="btn red" to={`/t/${id}/manage`}>
+              Manage
+            </Link>
+          )}
+          {t.games.length > 0 && (
+            <Link className="btn white" to={`/t/${id}/screen`}>
+              Big screen
+            </Link>
+          )}
+          {t.published ? (
+            <ShareButton title={t.name} path={`/t/${id}`} className="btn white" />
+          ) : (
+            <span className="tag">{t.league ? 'Only the league’s staff can see this' : 'Only you and your helpers can see this'}</span>
+          )}
         </div>
-      </section>
+      </Banner>
       {live.length > 0 && (
         <section className="in under elives" aria-label="Live games">
           {live.slice(0, 4).map((g) => (
