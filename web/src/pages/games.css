@@ -481,3 +481,57 @@ select.small {
 .figures dd {
   font: 900 60px/1 var(--font-head);
 }
+
+/* leagues */
+.ehead.league {
+  background: var(--league);
+}
+.ehead.league .btn,
+.ehead.league .tag {
+  color: var(--ink);
+}
+.ehead.league .btn.red {
+  color: #fff;
+}
+.ehead.league :focus-visible {
+  outline-color: #fff;
+}
+.league-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 12px;
+  font-weight: 700;
+}
+.league-mark img,
+.league-logo {
+  object-fit: contain;
+}
+.league-logo {
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 18px;
+}
+.ranking {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: clamp(28px, 5vw, 64px);
+  margin-top: 18px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.swatches > * {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: var(--r-card);
+}
+.swatches [aria-pressed='true'] {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}

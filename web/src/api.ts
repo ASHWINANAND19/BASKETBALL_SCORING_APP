@@ -64,7 +64,7 @@ export interface GamePlayer {
 }
 export interface Game extends GameSummary {
   role: 'manage' | 'score' | null
-  tournament: { id: string; name: string } | null
+  tournament: { id: string; name: string; league: LeagueRef | null } | null
   category: string | null
   rules: Rules
   state: GameState | null
@@ -113,6 +113,40 @@ export interface Category extends CategoryFields {
   pools: { id: string; name: string; rows: TableRow[] }[]
   champion: { id: string; name: string } | null
 }
+export interface LeagueRef {
+  id: string
+  slug: string
+  name: string
+  color: string
+  logo: string | null
+}
+export interface LeagueFields {
+  name: string
+  slug: string
+  description: string
+  color: string
+  published: boolean
+}
+export interface LeagueCard extends LeagueRef, LeagueFields {
+  role: Role
+}
+export interface League extends LeagueCard {
+  tournaments: TournamentCard[]
+}
+export interface TeamRanking {
+  team: { id: string; name: string }
+  tournaments: number
+  played: number
+  won: number
+  tied: number
+  lost: number
+  average: number
+}
+export interface Rankings {
+  categories: string[]
+  teams: TeamRanking[]
+  players: Leader[]
+}
 export interface TournamentFields {
   name: string
   description: string
@@ -129,6 +163,7 @@ export interface Tournament extends TournamentFields {
   id: string
   organizer: string
   role: Role
+  league: LeagueRef | null
   courts: { id: string; name: string }[]
   registration_code?: string
   categories: Category[]
@@ -143,6 +178,7 @@ export interface TournamentCard {
   ends_on: string | null
   published: boolean
   role: Role
+  league: LeagueRef | null
   teams: number
   games: number
   live: number

@@ -10,6 +10,7 @@ New app, load-bearing facts:
 - Finishing a game fills player lines and moves winners on (`services/games.py`, `brackets.py`); reopening takes that back.
 - `web/src/game/store.ts` holds the scorer's unsent taps in localStorage; `/games/{id}/events` ignores ids it already has, so sending twice is safe.
 - Scoring links need no account: token in the `X-Scorer-Token` header. Everything else uses the httpOnly session cookie.
+- A league (`routers/leagues.py`) groups tournaments. Its tournaments always belong to the league's owner (`owner_id`); staff get their role in `deps.tournament_role()`. Rankings add up by team and player id, so a returning team must be entered from the league's list, not typed again.
 - Live updates (`server/app/hub.py`) are in memory: one server process only.
 - Every colour, font and size is a token in `web/src/styles/tokens.css`.
 - Checks: `cd server && uv run ruff check . && uv run pytest -n auto`; `cd web && npm run check && npm test && npm run build`.

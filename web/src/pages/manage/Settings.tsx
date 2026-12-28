@@ -1,7 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { del, put, type Tournament, type TournamentFields } from '../../api'
+import { api, del, type LeagueCard, put, type Tournament, type TournamentFields } from '../../api'
 import { useRefresh } from '../../data'
 import { zones } from '../../time'
 import { RulesForm } from '../../ui/forms'
@@ -86,6 +86,7 @@ export function Settings({ t }: { t: Tournament }) {
           </button>
         </div>
       </form>
+      {t.role === 'owner' && <LeagueChoice t={t} />}
       {t.role === 'owner' && (
         <section>
           <h2>Delete</h2>
@@ -111,5 +112,77 @@ export function Settings({ t }: { t: Tournament }) {
         </section>
       )}
     </div>
+  )
+}
+
+/** Puts the tournament in a league, or takes it out. */
+function LeagueChoice({ t }: { t: Tournament }) {
+  const refresh = useRefresh(t.id)
+  const client = useQueryClient()
+  const { ask } = useNotices()
+  const [picked, setPicked] = useState('')
+  const leagues = useQuery({ queryKey: ['leagues'], queryFn: () => api<LeagueCard[]>('/leagues') })
+  const open = (leagues.data ?? []).filter((l) => l.role !== 'scorer' && l.id !== t.league?.id)
+  const move = async (league_id: string | null) => {
+    await put(`/tournaments/${t.id}/league`, { league_id })
+    await refresh()
+    for (const key of ['tournaments', 'league', 'rankings']) void client.invalidateQueries({ queryKey: [key] })
+    setPicked('')
+  }
+  if (!t.league && !open.length) return null
+  const to = open.find((l) => l.id === picked)
+  return (
+    <section>
+      <h2>League</h2>
+      {t.league ? (
+        <>
+          <p>This tournament is part of {t.league.name}. The league’s staff can help run it, and its results count in the rankings.</p>
+          <button
+            type="button"
+            className="link danger"
+            onClick={() =>
+              ask({
+                title: `Take it out of ${t.league!.name}?`,
+                text: 'The league’s staff can no longer open or change it, and its results leave the rankings. The tournament stays yours.',
+                yes: 'Take it out',
+                run: () => move(null),
+              })
+            }
+          >
+            Take it out of the league
+          </button>
+        </>
+      ) : (
+        <div className="addrow">
+          <select aria-label="League" value={picked} onChange={(e) => setPicked(e.target.value)}>
+            <option value="">Choose a league</option>
+            {open.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn blue"
+            disabled={!to}
+            onClick={() =>
+              to &&
+              ask({
+                title: `Move it to ${to.name}?`,
+                text:
+                  to.role === 'owner'
+                    ? 'The league’s staff can then help run this tournament, and its results count in the rankings.'
+                    : 'The tournament then belongs to the league’s owner. You can still run it as one of the league’s organizers, but not delete it or take it out again.',
+                yes: 'Move it',
+                run: () => move(to.id),
+              })
+            }
+          >
+            Move
+          </button>
+        </div>
+      )}
+    </section>
   )
 }

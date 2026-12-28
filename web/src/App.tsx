@@ -18,6 +18,10 @@ const Teams = lazy(() => import('./pages/Teams'))
 const TeamPage = lazy(() => import('./pages/Team'))
 const Play = lazy(() => import('./pages/Play'))
 const Me = lazy(() => import('./pages/Me'))
+const LeaguePage = lazy(() => import('./pages/League'))
+const leagueForms = () => import('./pages/LeagueManage')
+const NewLeague = lazy(() => leagueForms().then((m) => ({ default: m.NewLeague })))
+const ManageLeague = lazy(() => leagueForms().then((m) => ({ default: m.ManageLeague })))
 const account = () => import('./pages/Account')
 const SignIn = lazy(() => account().then((m) => ({ default: m.SignIn })))
 const SignUp = lazy(() => account().then((m) => ({ default: m.SignUp })))
@@ -64,6 +68,9 @@ export function App() {
             <Route path="/t/:id" element={<TournamentPage />} />
             <Route path="/t/:id/manage/:tab?" element={mine(<Manage />)} />
             <Route path="/t/:id/screen" element={<CourtScreen />} />
+            <Route path="/l/:slug" element={<LeaguePage />} />
+            <Route path="/l/:slug/manage/:tab?" element={mine(<ManageLeague />)} />
+            <Route path="/leagues/new" element={mine(<NewLeague />)} />
             <Route path="/g/:id" element={<GamePage />} />
             <Route path="/g/:id/score" element={<Scorer />} />
             <Route path="/g/:id/screen" element={<GameScreen />} />

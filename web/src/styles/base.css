@@ -907,3 +907,13 @@ main:focus {
     min-height: 52px;
   }
 }
+
+/* A league's own colour, the only thing it may change. */
+.league {
+  background: var(--league);
+  color: #fff;
+}
+input[type='file'] {
+  height: auto;
+  padding: 12px 16px;
+}

@@ -7,7 +7,18 @@ from sqlalchemy.orm import Session
 
 from .db import get_db, utcnow
 from .errors import ApiError, forbidden, not_found
-from .models import AccessLink, Category, Game, Helper, Team, Tournament, User, UserSession
+from .models import (
+    AccessLink,
+    Category,
+    Game,
+    Helper,
+    League,
+    LeagueMember,
+    Team,
+    Tournament,
+    User,
+    UserSession,
+)
 from .security import token_hash
 
 COOKIE = "session"
@@ -45,7 +56,28 @@ def tournament_role(db: Session, t: Tournament, user: User | None) -> str | None
     if t.owner_id == user.id:
         return "owner"
     helper = db.get(Helper, (t.id, user.id))
-    return helper.role if helper else None
+    staff = db.get(LeagueMember, (t.league_id, user.id)) if t.league_id else None
+    roles = {x.role for x in (helper, staff) if x}
+    return next((r for r in ("manager", "scorer") if r in roles), None)
+
+
+def league_role(db: Session, league: League, user: User | None) -> str | None:
+    if not user:
+        return None
+    if league.owner_id == user.id:
+        return "owner"
+    member = db.get(LeagueMember, (league.id, user.id))
+    return member.role if member else None
+
+
+def managed_league(db: Session, league_id: str, user: User, *, owner: bool = False) -> League:
+    league = db.get(League, league_id)
+    role = league and league_role(db, league, user)
+    if not league or (not role and not league.published):
+        raise not_found("That league")
+    if role not in (("owner",) if owner else ("owner", "manager")):
+        raise forbidden()
+    return league
 
 
 def managed_tournament(db: Session, tournament_id: str, user: User, *, owner: bool = False) -> Tournament:

@@ -1,11 +1,12 @@
 import './new.css'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
-import { type Category, type Format, post, type Tournament } from '../api'
+import { useNavigate, useSearchParams } from 'react-router'
+import { api, type Category, type Format, type LeagueCard, post, type Tournament } from '../api'
 import { useMe } from '../auth'
 import { FIBA, type Rules } from '../game/rules'
 import { dateRange, myZone } from '../time'
+import { leagueStyle } from '../ui/Banner'
 import { RulesForm } from '../ui/forms'
 import { rulesText } from '../ui/games'
 import { Court, Field, Pick, useAction, useNotices, useTitle } from '../ui/kit'
@@ -27,8 +28,9 @@ interface Draft {
   rules: Rules
   teams: string[]
   published: 'yes' | 'no'
+  league: string
 }
-const BLANK: Draft = { name: '', date: '', place: '', format: 'pools_knockout', rules: FIBA, teams: [], published: 'yes' }
+const BLANK: Draft = { name: '', date: '', place: '', format: 'pools_knockout', rules: FIBA, teams: [], published: 'yes', league: '' }
 
 // The form can be filled in before signing in. It waits here meanwhile.
 const KEY = 'new-tournament'
@@ -52,7 +54,15 @@ export default function NewTournament() {
   const teamBox = useRef<HTMLInputElement>(null)
   const done = useRef(false)
   const set = (change: Partial<Draft>) => setDraft((old) => ({ ...old, ...change }))
+  const [query] = useSearchParams()
+  const leagues = useQuery({ queryKey: ['leagues'], queryFn: () => api<LeagueCard[]>('/leagues'), enabled: !!me.data })
+  const mine = (leagues.data ?? []).filter((l) => l.role !== 'scorer')
+  const league = mine.find((l) => l.id === d.league)
   useTitle('New tournament')
+  useEffect(() => {
+    const id = query.get('league')
+    if (id) set({ league: id })
+  }, [query])
   useEffect(() => {
     if (done.current) return
     try {
@@ -95,6 +105,7 @@ export default function NewTournament() {
         timezone: myZone(),
         published: d.published === 'yes',
         rules: d.rules,
+        league_id: league?.id ?? null,
       })
       done.current = true
       sessionStorage.removeItem(KEY)
@@ -140,6 +151,20 @@ export default function NewTournament() {
                 onChange={(e) => set({ place: e.target.value })}
               />
             </div>
+            {mine.length > 0 && (
+              <Field label="League">
+                {(props) => (
+                  <select {...props} value={league?.id ?? ''} onChange={(e) => set({ league: e.target.value })}>
+                    <option value="">None, just this tournament</option>
+                    {mine.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
             <Pick legend="Format" value={d.format} options={FORMATS} onChange={(f) => set({ format: f })} />
             <RulesForm value={d.rules} onChange={(rules) => set({ rules })} error={error} />
             <div>
@@ -197,7 +222,7 @@ export default function NewTournament() {
               value={d.published}
               options={[
                 ['yes', 'Everyone, also in Explore'],
-                ['no', 'Only me for now'],
+                ['no', league ? 'Only the league’s staff for now' : 'Only me for now'],
               ]}
               onChange={(published) => set({ published })}
             />
@@ -215,8 +240,8 @@ export default function NewTournament() {
           </form>
         </div>
         <aside className="poster" aria-label="Preview">
-          <div className="top">
-            <Court />
+          <div className={`top ${league ? 'league' : ''}`} style={leagueStyle(league)}>
+            <Court plain={!!league} />
             <b className="t">{d.name.trim() || 'Your tournament'}</b>
             <p>{[dateRange(d.date || null, null), d.place.trim()].filter(Boolean).join(', ') || 'Date and place'}</p>
           </div>

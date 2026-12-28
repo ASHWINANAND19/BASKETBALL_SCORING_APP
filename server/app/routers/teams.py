@@ -36,8 +36,10 @@ class PlayerEdit(BaseModel):
     name: PlayerName
 
 
-def set_members(db: Db, team: Team, members: list[Member], user_id: str | None) -> None:
-    """Set the roster. New names become new players; existing ones must be yours or already here."""
+def set_members(db: Db, team: Team, members: list[Member], user_id: str, owner_id: str | None = None) -> None:
+    """Set the roster. New names become new players; existing ones must be yours or already here.
+    `owner_id` is who the new players belong to, when league staff work for someone else."""
+    owner_id = owner_id or user_id
     current = {m.player_id: m for m in team.members}
     seen: set[str] = set()
     rows = []
@@ -49,10 +51,11 @@ def set_members(db: Db, team: Team, members: list[Member], user_id: str | None) 
             )
             if not allowed:
                 raise invalid("bad_player", f"{m.name} is not one of your players.")
-            if player.created_by == user_id and not player.user_id:
+            mine = player.created_by == user_id or (player.created_by == owner_id and player.id in current)
+            if mine and not player.user_id:
                 player.name = m.name
         else:
-            player = Player(name=m.name, created_by=user_id)
+            player = Player(name=m.name, created_by=owner_id)
             db.add(player)
             db.flush()
         if player.id in seen:
