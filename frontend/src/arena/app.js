@@ -1,4 +1,3 @@
-/* eslint-disable */
 import * as D from './data.js';
 import * as api from './api.js';
 import { practice, EMPTY } from './demo.js';
@@ -45,7 +44,7 @@ const bug = (g, t) => { const s = D.score(g, t), live = g.live, w = !live && D.w
 function strip() { const l = [...D.lives().map(g => bug(g, 1e9)), ...D.list().slice(0, 14).map(g => bug(g))]; $('#strip').innerHTML = l.length ? `<div class="in">${l.join('')}</div>` : ''; body.classList.toggle('nostrip', !l.length) }
 const find = id => id === 'practice' ? ctx.practice : D.find(id);
 /* while the first answer is on its way, or when there is nothing yet */
-export const none = (t, x = '') => `<div class="card pad none${D.store.state === 'wait' ? ' wait' : ''}"><p>${D.store.state === 'ok' ? t : D.store.state === 'wait' ? D.store.slow ? 'The server is waking up. This can take a minute' : 'Getting the scores' : 'We can\'t reach the server right now. Trying again.'}</p>${D.store.state === 'ok' ? x : ''}</div>`;
+export const none = (t, x = '') => `<div class="card pad none${D.store.state === 'wait' ? ' wait' : ''}"><p>${D.store.state === 'ok' ? t : D.store.state === 'wait' ? 'Getting the scores' : 'We can\'t reach the server right now. Trying again.'}</p>${D.store.state === 'ok' ? x : ''}</div>`;
 
 /* ---------- home ---------- */
 const avg = v => v.toFixed(1), lead = () => D.cups.find(c => c.format === 'league' && c.fix.some(f => f.game)) || D.cups[0];
@@ -259,6 +258,6 @@ export function links() {
 }
 const here = () => { $$('[data-in]').forEach(a => a.dataset.in.split(' ').includes(core.view) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); for (const n of ['#nav', '#tabs']) ink($(n), $(n + ' [aria-current]')) };
 export function start() {
-  api.first(); late = D.store.state !== 'ok'; setTimeout(() => { if (D.store.state === 'wait') { D.store.slow = true; if (CALM.includes(core.view)) redraw() } }, 6000); links(); strip(); route(); document.fonts.load('800 60px Mona').then(() => { here(); if (venue) venue.key = ''; body.classList.add('ready'); setTimeout(paintBg, 60); setTimeout(loadCourt, 2600) }); raf = requestAnimationFrame(frame);
+  api.first(); late = D.store.state !== 'ok'; links(); strip(); route(); document.fonts.load('800 60px Mona').then(() => { here(); if (venue) venue.key = ''; body.classList.add('ready'); setTimeout(paintBg, 60); setTimeout(loadCourt, 2600) }); raf = requestAnimationFrame(frame);
 }
 window.GS = { get venue() { return venue }, loadCourt, get A() { return A }, get g() { return g }, get S() { return S }, get T() { return g.T }, set T(v) { g.T = v }, D, api, route, stop() { cancelAnimationFrame(raf); raf = 0 }, run(s, draw) { for (let i = 0; i < s * 30; i++) { step(1 / 30); if (venue) venue.tick(1 / 30); if (A && A.pose) { const r = A.r && A.r.render; if (r) A.r.render = () => { }; A.tick(1 / 30); if (r) A.r.render = r } } if (A && A.pose) { A.need = true; A.tick(.0001) } } };

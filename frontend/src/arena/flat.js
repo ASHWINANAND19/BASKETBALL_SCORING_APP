@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* Without 3D the scorer still works: the same court, seen from above. */
 export class Flat {
   constructor() { this.flat = true; this.el = document.createElement('div'); this.el.className = 'flat'; this.el.innerHTML = '<svg viewBox="-7.5 0 15 11"></svg>'; this.v = this.el.firstChild }

@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* The 3x3 half court, drawn once: used as the 3D floor and behind every shot chart.
    Metres: x runs -7.5..7.5 from the middle, y runs 0..11 from the baseline under the hoop. */
 export const HOOP = 1.575, ARC = 6.75;

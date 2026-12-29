@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* The arena: a glossy hardwood half court, a hoop with a moving net, a ball, and a hanging scoreboard. */
 import * as THREE from 'three';
 import { paintCourt, HOOP } from './floor.js';

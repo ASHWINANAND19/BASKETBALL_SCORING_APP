@@ -1,25 +1,28 @@
-"""Tests for the /v2 API. They need a MySQL they may fill (DB_* variables, never the live one):
+"""Tests for the server. They need a Postgres they may fill, never the real one:
 
-    DB_HOST=127.0.0.1 DB_USER=... DB_PASSWORD=... DB_SSL_CA= python -m pytest test_arena.py
+    DATABASE_URL=postgresql://user:password@127.0.0.1/testdb python -m pytest tests
 """
 import json
 import os
+import sys
 import uuid
+from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
-if os.getenv("DB_HOST", "127.0.0.1") not in ("127.0.0.1", "localhost"):
+if urlparse(os.getenv("DATABASE_URL", "")).hostname not in ("127.0.0.1", "localhost"):
     pytest.skip("only runs against a local database", allow_module_level=True)
 
+sys.path.insert(0, str(Path(__file__).parents[1] / "api"))
 from fastapi.testclient import TestClient
 
-import arena
-import main
+import index as arena
 
 
 @pytest.fixture(scope="module")
 def c():
-    with TestClient(main.app) as c:
+    with TestClient(arena.app) as c:
         yield c
 
 
@@ -53,7 +56,12 @@ def game(c, h, a, b, **x):
 
 
 def everything(c, h={}):
-    r = c.get("/v2/all", headers=h); assert r.status_code == 200, r.text; return r.json()
+    """what the website puts together from its three questions"""
+    me, live = c.get("/v2/me", headers=h).json(), c.get("/v2/live").json()
+    d = c.get(f"/v2/all?rev={me['rev']}").json(); games = {g["id"]: g for g in d["games"] + live["games"] + me["games"]}
+    for g in games.values():
+        g["ev"] = [{"t": e[0], "k": e[1], "s": e[2], "w": e[3], "p": e[4] if len(e) > 5 and e[5] else 0} if isinstance(e, list) else e for e in g["ev"]]
+    return {**d, "me": me["me"], "games": list(games.values())}
 
 
 def test_accounts(c):
@@ -79,8 +87,6 @@ def test_only_the_owner(c):
         assert c.delete(f"/v2/teams/{a['id']}", headers=hh).status_code == want
         assert save(c, hh, dict(g), []).status_code == want
         assert c.delete(f"/v2/games/{g['id']}", headers=hh).status_code == want
-    old = c.post("/login", json={"username": "x", "password": "y", "name": ""})
-    assert old.status_code == 401  # the old site still answers
 
 
 def test_team_rules(c):
@@ -97,10 +103,10 @@ def test_team_rules(c):
 
 def test_a_game(c):
     _, h = person(c); a, b = team(c, h, "Home"), team(c, h, "Away"); g = game(c, h, a, b)
-    with c.websocket_connect("/v2/live") as ws:
-        assert save(c, h, g, pts(0, 3), on=True).status_code == 200
-        m = ws.receive_json(); assert m["game"]["id"] == g["id"] and arena.score(m["game"]["ev"]) == [3, 0] and m["game"]["on"]
-    for odd in ({"k": "fg", "s": 0, "w": 9, "v": 1}, {"k": "fg", "s": 2, "w": 0, "v": 1}, {"k": "fg", "s": 0, "w": 0, "v": 3}, {"k": "old", "s": 0, "w": 0, "p": 50}, {"k": "zz", "s": 0}, {"k": "pf", "s": 0, "t": "no"}, {"k": "pf", "s": 0, "t": 1e9}):
+    assert save(c, h, g, pts(0, 3), on=True).status_code == 200
+    r = c.get("/v2/live"); m = next(x for x in r.json()["games"] if x["id"] == g["id"])
+    assert arena.score(m["ev"]) == [3, 0] and m["on"] and "s-maxage=1" in r.headers["cache-control"]
+    for odd in ({"k": "fg", "s": 0, "w": 9, "v": 1}, {"k": "fg", "s": 2, "w": 0, "v": 1}, {"k": "fg", "s": 0, "w": 0, "v": 3}, {"k": "zz", "s": 0}, {"k": "pf", "s": 0, "t": "no"}, {"k": "pf", "s": 0, "t": 1e9}):
         assert save(c, h, g, [odd]).status_code == 422, odd
     assert save(c, h, g, pts(0, 2) + pts(1, 2), done=True).status_code == 422  # level
     stale = {**g, "ver": 1}
@@ -154,41 +160,23 @@ def test_knockout(c):
     assert g["id"] in {x["id"] for x in everything(c)["games"]}
 
 
-def test_old_data(c):
-    """Everything made on the old website turns up here, once, and the old tables stay as they were."""
-    ids = []
-    for i in range(6):
-        u = "o" + uuid.uuid4().hex[:10]; c.post("/signup", json={"username": u, "password": "old pass", "name": f"Old {i}"})
-        ids.append(c.post("/login", json={"username": u, "password": "old pass", "name": ""}).json()["userid"])
-    T = [c.post("/teams/", json={"team_name": n, "user_id": ids[0], "player1_id": p[0], "player2_id": p[1], "player3_id": p[2]}).json()["team_id"] for n, p in (("Old Reds", ids[:3]), ("Old Blues", ids[3:]))]
-    new = lambda: c.post("/creategame", json={"user_id": ids[0], "teamA_id": T[0], "teamB_id": T[1], "game_duration": 600}).json()["game_id"]
-    G = [new(), new(), new()]
-    body = {"scoreA": 21, "scoreB": 9, "foulA": 7, "foulB": 2, "playerStats": {ids[0]: {"points": 20, "rebounds": 4, "assists": 1}, ids[3]: {"points": 9, "rebounds": 0, "assists": 2}}, "gameClock": {"initialDuration": 600, "remaining": 100, "status": "stopped"}}
-    c.post("/game/save", params={"user_id": ids[0], "game_id": G[0], "status": "finished"}, json=body)
-    c.post("/game/save", params={"user_id": ids[0], "game_id": G[1], "status": "paused"}, json={**body, "scoreA": 5, "playerStats": {}})
-    cup = c.post("/api/tournaments/create", json={"name": "Old Cup", "format": "league", "teams": T, "fixtures": [{"teamA": T[0], "teamB": T[1]}]}, headers={"user-id": ids[0]}).json()["tournament_id"]
+def test_versions(c):
+    """a copy of everything may be kept only under the version it really shows"""
+    _, h = person(c); rev = lambda: c.get("/v2/me").json()["rev"]; keep = lambda n: "s-maxage" in c.get(f"/v2/all?rev={n}").headers["cache-control"]
+    n = rev(); a, b = team(c, h, "V1"), team(c, h, "V2"); assert rev() == n + 2
+    assert keep(rev()) and not keep(n) and not keep(rev() + 1) and not keep(0)
+    n = rev(); g = game(c, h, a, b); save(c, h, g, pts(0, 5)); assert rev() == n  # a basket reaches viewers another way
+    assert save(c, h, g, pts(0, 21), done=True).status_code == 200 and rev() == n + 1
+    g = game(c, h, a, b); assert c.delete(f"/v2/games/{g['id']}", headers=h).status_code == 200
+    assert g["id"] in c.get("/v2/live").json()["gone"] and c.get(f"/v2/games/{g['id']}").status_code == 404
 
-    def old_rows():
-        con = main.get_db_connection("user_games")
-        with con.cursor() as cur:
-            cur.execute(f"SELECT * FROM `{ids[0]}`"); r = cur.fetchall(); con.close(); return r
-    before = old_rows()
-    for _ in range(2):
-        arena.prepare(main.get_db_connection)
-    assert old_rows() == before
-    u = [c for c in [None]]
-    con = main.get_db_connection()
-    with con.cursor() as cur:
-        cur.execute("SELECT username FROM users WHERE user_id=%s", (ids[0],)); name = cur.fetchone()["username"]
-    con.close()
-    h = {"Authorization": "Bearer " + c.post("/v2/login", json={"username": name, "password": "old pass"}).json()["token"]}
-    d = everything(c, h); mine = {g["id"]: g for g in d["games"] if g["id"] in G}
-    assert len(mine) == 3 and mine[G[0]]["done"] and not mine[G[1]]["done"]
-    assert arena.score(mine[G[0]]["ev"]) == [21, 9] and arena.score(mine[G[1]]["ev"]) == [5, 9]
-    assert sum(e["pf"] for e in mine[G[0]]["ev"] if e["s"] == 0) == 7
-    assert [t["n"] for t in d["teams"] if t["id"] in T] and [x["n"] for x in d["cups"] if x["id"] == f"C{cup}"] == ["Old Cup"]
-    g = mine[G[1]]; assert save(c, h, g, g["ev"] + pts(0, 16, 550), done=True, T=550).status_code == 200  # carry on with an old game
-    arena.prepare(main.get_db_connection)
-    assert {x["id"]: x for x in everything(c, h)["games"]}[G[1]]["done"]
-    assert c.delete(f"/v2/games/{G[2]}", headers=h).status_code == 200
-    arena.prepare(main.get_db_connection); assert G[2] not in {x["id"] for x in everything(c, h)["games"]}
+
+def test_find_without_caring_about_capitals(c):
+    (me, h) = person(c); t = team(c, h, "Caps", me["id"].upper()); assert t["men"][2]["uid"] == me["id"]
+    g = game(c, h, t, team(c, h, "Other")); assert c.get(f"/v2/games/{g['id'].lower()}").json()["game"]["id"] == g["id"]
+    assert c.post("/v2/login", json={"username": me["username"].upper(), "password": "long enough"}).status_code == 200
+
+
+def test_logins_last(c):
+    """another copy of the server accepts a login made by this one"""
+    me, h = person(c); arena.keys.clear(); assert everything(c, h)["me"]["id"] == me["id"]

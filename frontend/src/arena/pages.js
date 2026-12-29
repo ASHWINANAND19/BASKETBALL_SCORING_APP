@@ -1,4 +1,3 @@
-/* eslint-disable */
 import * as D from './data.js';
 import * as api from './api.js';
 import { $, $$, esc, jersey, mark } from './ui.js';

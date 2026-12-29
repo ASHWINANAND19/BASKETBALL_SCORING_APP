@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* Movement for every section. Things wait until they are seen, move once, and then stay put. */
 import { $, $$, calm } from './ui.js';
 const E = 'cubic-bezier(.16,.84,.2,1)', SPR = 'cubic-bezier(.3,1.5,.5,1)';

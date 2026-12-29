@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* Real arenas. A photograph fills the space and the arena's own big screen shows our game.
    Every place in a photo is written as x, y in thousandths of the photo's width. */
 import { $, esc, calm, jersey } from './ui.js';

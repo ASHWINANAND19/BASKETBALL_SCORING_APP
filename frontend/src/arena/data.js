@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* Teams, games and tournaments, as the server last sent them. Every number on the site is counted from the plays of each game. */
 export const teams = [], games = [], open = [], cups = []; // games = finished, open = still being played
 export const store = { state: 'wait', skew: 0, me: null };
@@ -9,23 +8,21 @@ const day = ms => { const d = new Date(ms); return d.toDateString() === new Date
 export const clockOf = s => { const d = new Date(s); return isNaN(d) ? '' : when(d) + ', ' + s.slice(11, 16) };
 export const now = () => Date.now() + store.skew;
 
-/* ev: {t, k, s, w, p} with k = fg | ft | reb | ast | pf | tf | uf | to; p = points it scored; a shot also has v (what it was worth), made, x, y.
-   k = old holds one player's totals from the old website, which didn't record plays */
+/* ev: {t, k, s, w, p} with k = fg | ft | reb | ast | pf | tf | uf | to; p = points it scored; a shot also has v (what it was worth), made, x, y. */
 export const score = (g, t = 1e9) => { const s = [0, 0]; for (const e of g.ev) if (e.t <= t) s[e.s] += e.p || 0; return s };
-export const fouls = (g, t = 1e9) => { const f = [0, 0]; for (const e of g.ev) if (e.t <= t) f[e.s] += e.k === 'uf' ? 2 : e.k === 'pf' || e.k === 'tf' ? 1 : e.k === 'old' ? e.pf : 0; return f };
+export const fouls = (g, t = 1e9) => { const f = [0, 0]; for (const e of g.ev) if (e.t <= t) f[e.s] += e.k === 'uf' ? 2 : e.k === 'pf' || e.k === 'tf' ? 1 : 0; return f };
 const zero = () => ({ g: 0, pts: 0, fgm: 0, fga: 0, m2: 0, a2: 0, ftm: 0, fta: 0, reb: 0, ast: 0, pf: 0, uf: 0 });
 export function put(l, e) {
-  if (e.k === 'old') { l.pts += e.p; l.reb += e.reb; l.ast += e.ast; l.pf += e.pf } else
   if (e.k === 'fg') { l.fga++; if (e.made) l.fgm++; if (e.v === 2) { l.a2++; if (e.made) l.m2++ } l.pts += e.p } else if (e.k === 'ft') { l.fta++; if (e.made) l.ftm++; l.pts += e.p }
   else if (e.k === 'reb') l.reb++; else if (e.k === 'ast') l.ast++; else if (e.k !== 'to') { l.pf++; if (e.k === 'uf') l.uf++ }
 }
 /* eight player lines and two team lines */
 export function lines(g, t = 1e9) { const P = [...Array(8)].map(zero), M = [zero(), zero()]; for (const e of g.ev) { if (e.t > t) continue; put(M[e.s], e); if (e.w != null) put(P[e.s * 4 + e.w], e) } return { P, M } }
 export const pct = (m, a) => a ? (m / a * 100).toFixed(0) + '%' : '0%';
-export const winner = g => { const s = score(g); return s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1 }; // -1: the old website allowed a draw
+export const winner = g => { const s = score(g); return s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1 }; // -1: level, only while it is being played
 export const won = g => (winner(g) ? g.b : g.a).id;
 
-/* the same draw as the server's (backend/arena.py), used to preview a tournament while you pick teams */
+/* the same draw as the server's (api/index.py), used to preview a tournament while you pick teams */
 export function draw(format, ids) {
   const out = [], put = (r, i, a, b) => out.push({ r, i, a, b, game: null, time: '' });
   if (format === 'league') { const q = ids.length % 2 ? [...ids, null] : [...ids], n = q.length; for (let r = 1; r < n; r++) { let i = 0; for (let k = 0; k < n / 2; k++) if (q[k] && q[n - 1 - k]) put(r, i++, q[k], q[n - 1 - k]); q.splice(1, 0, q.pop()) } return out }
@@ -37,8 +34,9 @@ export function settle(cup) { if (cup.format === 'knockout') cup.fix.filter(f =>
 /* ---------- what the server sends ---------- */
 /* a running game saves every 20 seconds, so one that has gone quiet isn't live any more */
 const QUIET = g => g.on ? 5 * 60e3 : 30 * 60e3;
+const wide = e => Array.isArray(e) ? { t: e[0], k: e[1], s: e[2], w: e[3], p: e[5] ? e[4] : 0, ...(e[4] ? { v: e[4], made: !!e[5] } : {}), ...(e[7] != null ? { x: e[6], y: e[7] } : {}) } : e; // finished games come with short plays
 function shape(g) {
-  for (const t of [g.a, g.b]) if (!t.men.length) t.men.push({ k: 'none', no: 0, name: t.n });
+  if (Array.isArray(g.ev[0])) g.ev = g.ev.map(wide);
   g.live = !g.done && (g.ev.length > 0 || g.T > 0) && now() - g.saved < QUIET(g); g.date = g.ended ? day(g.ended) : 'Today'; g.ago = -(g.ended || g.saved); g.mine = !!store.me && g.owner === store.me.id;
   g.now = g.now || (() => g.hand ? g.T : g.ot ? g.full : g.on ? Math.min(g.full, g.T + Math.max(0, now() - g.saved) / 1000) : g.T); return g;
 }

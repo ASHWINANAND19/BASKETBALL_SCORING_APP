@@ -1,45 +1,47 @@
-"""The /v2 API behind the redesigned website.
+"""The server behind the website: accounts, teams, games and tournaments under /v2.
 
-Everything the old site stored stays where it is and is never written to, apart from new
-accounts and changed names or passwords in `basketball.users`. The new site keeps its data in four gs_* tables, and
-copies the old teams, games and tournaments into them (see import_old).
+Runs on Vercel next to the website and keeps everything in a Postgres database (DATABASE_URL).
+Copies of this program come and go, so nothing is remembered between requests except in the database.
 
 Nothing here keeps running totals. Records, averages and standings are counted from the
 plays of each game, so saving or finishing a game twice can never count it twice.
 """
 import json
 import os
-import re
 import secrets
 import threading
 import time
-from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-import anyio
+import bcrypt
 import jwt
-import pymysql
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+import psycopg
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
+from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, field_validator
 
-TABLES = [
-    """CREATE TABLE IF NOT EXISTS gs_teams (
-        id VARCHAR(50) PRIMARY KEY, owner VARCHAR(20) NOT NULL, data JSON NOT NULL,
-        gone TINYINT NOT NULL DEFAULT 0, made BIGINT NOT NULL, KEY k_owner (owner))""",
-    """CREATE TABLE IF NOT EXISTS gs_games (
-        id VARCHAR(50) PRIMARY KEY, owner VARCHAR(20) NOT NULL, cup VARCHAR(50) DEFAULT NULL,
-        done TINYINT NOT NULL DEFAULT 0, gone TINYINT NOT NULL DEFAULT 0, old TINYINT NOT NULL DEFAULT 0,
-        ver INT NOT NULL DEFAULT 1, sid VARCHAR(40) DEFAULT NULL, saved BIGINT NOT NULL, ended BIGINT DEFAULT NULL,
-        data JSON NOT NULL, KEY k_done (done, ended), KEY k_cup (cup), KEY k_owner (owner))""",
-    """CREATE TABLE IF NOT EXISTS gs_cups (
-        id VARCHAR(50) PRIMARY KEY, owner VARCHAR(20) NOT NULL, data JSON NOT NULL,
-        gone TINYINT NOT NULL DEFAULT 0, made BIGINT NOT NULL, KEY k_owner (owner))""",
-]
-PAINT = [["#c8202b", "#111318"], ["#1d4ed0", "#f4b821"], ["#f2b100", "#16181d"], ["#ee6215", "#ffffff"], ["#176c43", "#f1e6c8"],
-         ["#0b93b8", "#0d2a3d"], ["#6d28b8", "#f4b821"], ["#23272f", "#c9ced6"], ["#f4f4f1", "#c8202b"], ["#a8c7e8", "#17335c"]]
+TABLES = """
+SELECT pg_advisory_xact_lock(2121);
+CREATE TABLE IF NOT EXISTS gs_users (id TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL, made BIGINT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS gs_users_username ON gs_users (lower(username));
+CREATE INDEX IF NOT EXISTS gs_users_id ON gs_users (lower(id));
+CREATE TABLE IF NOT EXISTS gs_teams (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, gone SMALLINT NOT NULL DEFAULT 0, made BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS gs_games (id TEXT PRIMARY KEY, owner TEXT NOT NULL, cup TEXT, done SMALLINT NOT NULL DEFAULT 0, gone SMALLINT NOT NULL DEFAULT 0,
+    ver INT NOT NULL DEFAULT 1, sid TEXT, saved BIGINT NOT NULL, ended BIGINT, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS gs_games_id ON gs_games (lower(id));
+CREATE INDEX IF NOT EXISTS gs_games_saved ON gs_games (saved);
+CREATE INDEX IF NOT EXISTS gs_games_ended ON gs_games (done, ended);
+CREATE INDEX IF NOT EXISTS gs_games_cup ON gs_games (cup);
+CREATE INDEX IF NOT EXISTS gs_games_owner ON gs_games (owner, done);
+CREATE TABLE IF NOT EXISTS gs_cups (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, gone SMALLINT NOT NULL DEFAULT 0, made BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS gs_tries (k TEXT NOT NULL, at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS gs_tries_k ON gs_tries (k, at);
+CREATE TABLE IF NOT EXISTS gs_keys (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+INSERT INTO gs_keys VALUES ('rev', '1') ON CONFLICT DO NOTHING;
+"""
 KINDS = {"fg", "ft", "reb", "ast", "pf", "tf", "uf", "to"}
-NEWEST = 400  # finished games sent to the site; tournament games are always sent
+NEWEST = 500  # finished games sent to the site; tournament games are always sent
 now_ms = lambda: int(time.time() * 1000)
 LETTERS = "ACDEFGHJKLMNPQRTUVWXY34679"
 code = lambda n=6: "".join(secrets.choice(LETTERS) for _ in range(n))
@@ -60,7 +62,7 @@ def score(ev) -> List[int]:
 
 
 def draw(fmt: str, ids: List[str]) -> List[dict]:
-    """The same draw as frontend/src/arena/data.js: league = everyone meets once, knockout = byes first."""
+    """The same draw as src/arena/data.js: league = everyone meets once, knockout = byes first."""
     out: List[dict] = []
     put = lambda r, i, a=None, b=None, bye=False: out.append({"r": r, "i": i, "a": a, "b": b, "bye": bye, "gid": None, "at": ""})
     if fmt == "league":
@@ -101,20 +103,15 @@ def settle(cup: dict, wins: Dict[str, str]) -> None:
             f[k] = p["a"] if p["bye"] else wins.get(p["gid"]) if p["gid"] else None
 
 
-def check_events(raw: List[dict], g: dict, kept: List[dict]) -> List[dict]:
+def check_events(raw: List[dict], g: dict) -> List[dict]:
     """Plays come from a browser, so points are worked out here and anything odd is refused."""
     bad = lambda why: HTTPException(422, f"This game could not be saved: {why}.")
     if len(raw) > 2000:
         raise bad("too many plays")
     men, out = [len(g["a"]["men"]), len(g["b"]["men"])], []
-    olds = [e for e in kept if e.get("k") == "old"]
     for e in raw:
         try:
             k, s, w, t = e.get("k"), e.get("s"), e.get("w"), float(e.get("t", 0))
-            if k == "old":  # totals from the old website: only ever what was imported
-                if e not in olds:
-                    raise bad("unknown play")
-                out.append(e); continue
             if k not in KINDS or s not in (0, 1) or isinstance(s, bool) or not 0 <= t <= g["full"] + 1:
                 raise bad("unknown play")
             if w is not None and (isinstance(w, bool) or not isinstance(w, int) or not 0 <= w < men[s]):
@@ -205,69 +202,96 @@ class TimeIn(BaseModel):
     at: str = Field(pattern=r"^(\d{4}-\d\d-\d\dT\d\d:\d\d)?$")
 
 
-class Hub:
-    """Everyone watching. They only listen: what they send is ignored."""
-    def __init__(self):
-        self.all = set()
-
-    async def send(self, msg: dict):
-        text = json.dumps(msg)
-
-        async def one(ws):
-            try:
-                with anyio.fail_after(5):
-                    await ws.send_text(text)
-            except Exception:
-                self.all.discard(ws)
-        async with anyio.create_task_group() as tg:
-            for ws in list(self.all):
-                tg.start_soon(one, ws)
+def slim(e: dict):
+    """a play as a short list, so that hundreds of games stay a small download; data.js turns it back"""
+    l = [e["t"], e["k"], e["s"], e["w"], e.get("v"), int(bool(e.get("made"))), e.get("x"), e.get("y")]
+    while l[-1] in (None, 0) and len(l) > 4:
+        l.pop()
+    return l
 
 
-def install(app, connect, pwd, make_old_table):
-    """connect(database) -> PyMySQL connection, pwd = passlib context (both from main.py)."""
-    api, hub, ready, gate = APIRouter(prefix="/v2"), Hub(), threading.Event(), threading.Lock()
-    secret = os.getenv("JWT_SECRET", "")
-    if len(secret) < 16:  # without a real secret anyone could make a login: use one that lasts until the next restart
-        print("JWT_SECRET is missing or too short: people are logged out whenever the server restarts")
-        secret = secrets.token_urlsafe(48)
+def connect():
+    url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+    if not url:
+        raise HTTPException(503, "The website isn't connected to its database yet.")
+    # prepare_threshold: Neon's pooled address hands every transaction to another connection
+    return psycopg.connect(url, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
 
-    class DB:
-        def __enter__(self):
-            if not ready.is_set():
-                with gate:
-                    if not ready.is_set():
-                        prepare(connect); ready.set()
-            self.con = connect("basketball"); self.cur = self.con.cursor(); return self
 
-        def __exit__(self, kind, *_):
-            try:
-                self.con.rollback() if kind else self.con.commit()
-            finally:
-                self.con.close()
+keys: Dict[str, str] = {}
+gate = threading.Lock()
 
-        def all(self, sql, *a):
-            self.cur.execute(sql, a); return self.cur.fetchall()
 
-        def one(self, sql, *a):
-            self.cur.execute(sql, a); return self.cur.fetchone()
+def secret() -> str:
+    """What logins are signed with: JWT_SECRET if it is set, else one made once and kept in the database."""
+    if not keys.get("jwt"):
+        own = os.getenv("JWT_SECRET", "")
+        if len(own) < 32:
+            with DB() as db:
+                db.run("INSERT INTO gs_keys VALUES ('jwt', %s) ON CONFLICT DO NOTHING", secrets.token_urlsafe(48))
+                own = db.one("SELECT v FROM gs_keys WHERE k='jwt'")["v"]
+        keys["jwt"] = own
+    return keys["jwt"]
 
-        def run(self, sql, *a):
-            return self.cur.execute(sql, a)
 
-    def tell(msg):
+class DB:
+    def __enter__(self):
+        self.con = connect()
         try:
-            anyio.from_thread.run(hub.send, msg)
-        except Exception as e:  # watching is a bonus, saving is not
-            print("could not tell viewers:", type(e).__name__)
+            if not keys.get("ready"):
+                with gate:
+                    if not keys.get("ready"):
+                        self.con.execute(TABLES); self.con.commit(); keys["ready"] = "yes"
+        except BaseException:
+            self.con.close(); raise
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            self.con.rollback() if kind else self.con.commit()
+        finally:
+            self.con.close()
+
+    def all(self, sql, *a):
+        return self.con.execute(sql, a or None).fetchall()
+
+    def one(self, sql, *a):
+        return self.con.execute(sql, a or None).fetchone()
+
+    def run(self, sql, *a):
+        return self.con.execute(sql, a or None).rowcount
+
+    def news(self):
+        """teams, finished games or tournaments changed: everyone's copy is out of date. Always the last step."""
+        self.run("UPDATE gs_keys SET v=(v::bigint+1)::text WHERE k='rev'")
+
+    def rev(self) -> int:
+        return int(self.one("SELECT v FROM gs_keys WHERE k='rev'")["v"])
+
+
+def hashed(p: str) -> str:
+    return bcrypt.hashpw(p.encode()[:72], bcrypt.gensalt(11)).decode()
+
+
+def fits(p: str, h: str) -> bool:
+    try:
+        return bcrypt.checkpw(p.encode()[:72], h.encode())
+    except ValueError:
+        return False
+
+
+def build() -> APIRouter:
+    api = APIRouter(prefix="/v2")
 
     # ------------------------------------------------------------ accounts
     def token(uid):
-        return jwt.encode({"uid": uid, "v": 2, "exp": datetime.now(timezone.utc) + timedelta(days=30)}, secret, algorithm="HS256")
+        return jwt.encode({"uid": uid, "v": 2, "exp": datetime.now(timezone.utc) + timedelta(days=30)}, secret(), algorithm="HS256")
 
     def maybe(authorization: str = Header(default="")) -> Optional[str]:
+        if not authorization:
+            return None
         try:
-            p = jwt.decode(authorization.removeprefix("Bearer "), secret, algorithms=["HS256"])
+            p = jwt.decode(authorization.removeprefix("Bearer "), secret(), algorithms=["HS256"])
             return p["uid"] if p.get("v") == 2 else None
         except (jwt.InvalidTokenError, KeyError):
             return None
@@ -277,21 +301,19 @@ def install(app, connect, pwd, make_old_table):
             raise HTTPException(401, "Log in again to do this.")
         return uid
 
-    tries: Dict[str, deque] = defaultdict(deque)
-
     def slow_down(key: str, most: int, secs: int):
-        q, t = tries[key], time.time()
-        while q and q[0] < t - secs:
-            q.popleft()
-        if len(q) >= most:
+        t = now_ms()
+        with DB() as db:  # its own transaction, so a refused login still counts
+            n = db.one("SELECT count(*) AS n FROM gs_tries WHERE k=%s AND at>%s", key, t - secs * 1000)["n"]
+            if n < most:
+                db.run("INSERT INTO gs_tries VALUES (%s,%s)", key, t)
+            if secrets.randbelow(50) == 0:
+                db.run("DELETE FROM gs_tries WHERE at<%s", t - 86400_000)
+        if n >= most:
             raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
-        q.append(t)
-        if len(tries) > 5000:
-            for k in [k for k, v in list(tries.items()) if not v or v[-1] < t - 3600]:
-                tries.pop(k, None)
 
     who = lambda r: (r.headers.get("x-forwarded-for") or (r.client.host if r.client else "")).split(",")[0].strip()
-    person = lambda u: {"id": u["user_id"], "name": u["name"], "username": u["username"]}
+    person = lambda u: {"id": u["id"], "name": u["name"], "username": u["username"]}
 
     @api.post("/signup")
     def signup(b: SignUp, r: Request):
@@ -299,52 +321,42 @@ def install(app, connect, pwd, make_old_table):
         name = b.name.strip()
         if not name:
             raise HTTPException(422, "Enter your name.")
+        h = hashed(b.password)
         with DB() as db:
             for _ in range(5):
                 uid = "USR" + secrets.token_hex(4)
-                try:
-                    db.run("INSERT INTO users (username, password_hash, user_id, name) VALUES (%s,%s,%s,%s)", b.username, pwd.hash(b.password), uid, name)
+                if db.run("INSERT INTO gs_users VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", uid, b.username, name, h, now_ms()):
                     break
-                except pymysql.err.IntegrityError:
-                    if db.one("SELECT 1 FROM users WHERE username=%s", b.username):
-                        raise HTTPException(409, "This username is taken. Try another one.")
+                if db.one("SELECT 1 FROM gs_users WHERE lower(username)=lower(%s)", b.username):
+                    raise HTTPException(409, "This username is taken. Try another one.")
             else:
                 raise HTTPException(500, "Something went wrong. Try again.")
-        try:  # the old website needs this table; without it, going back to that site would break new accounts
-            make_old_table(uid)
-        except Exception as e:
-            print("no old-style table for a new account:", type(e).__name__)
         return {"token": token(uid), "me": {"id": uid, "name": name, "username": b.username}}
 
     @api.post("/login")
     def login(b: LogIn, r: Request):
         slow_down(f"in {who(r)} {b.username.lower()}", 10, 300)
         with DB() as db:
-            u = db.one("SELECT user_id, username, name, password_hash FROM users WHERE username=%s", b.username.strip())
-        ok = False
-        try:
-            ok = bool(u) and pwd.verify(b.password, u["password_hash"])
-        except ValueError:
-            pass
-        if not ok:
+            u = db.one("SELECT * FROM gs_users WHERE lower(username)=lower(%s)", b.username.strip())
+        if not u or not fits(b.password, u["hash"]):
             raise HTTPException(401, "That username and password don't match.")
-        tries.pop(f"in {who(r)} {b.username.lower()}", None)
-        return {"token": token(u["user_id"]), "me": person(u)}
+        return {"token": token(u["id"]), "me": person(u)}
 
     @api.put("/me")
     def change_me(b: MeIn, r: Request, uid: str = Depends(need)):
+        if b.password:
+            slow_down("pw " + uid, 10, 300)
         with DB() as db:
-            u = db.one("SELECT password_hash, username FROM users WHERE user_id=%s", uid)
+            u = db.one("SELECT * FROM gs_users WHERE id=%s", uid)
             if not u:
                 raise HTTPException(401, "Log in again to do this.")
             if not b.name.strip():
                 raise HTTPException(422, "Enter your name.")
             if b.password:
-                slow_down("pw " + uid, 10, 300)
-                if not b.current or not pwd.verify(b.current, u["password_hash"]):
+                if not b.current or not fits(b.current, u["hash"]):
                     raise HTTPException(403, "Your current password isn't right.")
-                db.run("UPDATE users SET password_hash=%s WHERE user_id=%s", pwd.hash(b.password), uid)
-            db.run("UPDATE users SET name=%s WHERE user_id=%s", b.name.strip(), uid)
+                db.run("UPDATE gs_users SET hash=%s WHERE id=%s", hashed(b.password), uid)
+            db.run("UPDATE gs_users SET name=%s WHERE id=%s", b.name.strip(), uid); db.news()
         return {"me": {"id": uid, "name": b.name.strip(), "username": u["username"]}}
 
     # ------------------------------------------------------------ reading
@@ -352,7 +364,7 @@ def install(app, connect, pwd, make_old_table):
         """players linked to an account always carry that account's current name"""
         ids = {m["uid"] for t in teams for m in t["men"] if m.get("uid")}
         if ids:
-            got = {u["user_id"]: u["name"] for u in db.all(f"SELECT user_id, name FROM users WHERE user_id IN ({','.join(['%s'] * len(ids))})", *ids)}
+            got = {u["id"]: u["name"] for u in db.all("SELECT id, name FROM gs_users WHERE id = ANY(%s)", list(ids))}
             for t in teams:
                 for m in t["men"]:
                     m["name"] = got.get(m.get("uid"), m["name"])
@@ -374,21 +386,52 @@ def install(app, connect, pwd, make_old_table):
             raise HTTPException(403, "Only the person who made this can change it.")
         return r
 
-    @api.get("/all")
-    def everything(uid: Optional[str] = Depends(maybe)):
+    FRESH = "no-store"
+
+    @api.get("/me")
+    def my_side(res: Response, uid: Optional[str] = Depends(maybe)):
+        """who is asking, their unfinished games, and which version of everything else is the newest"""
+        res.headers["Cache-Control"] = FRESH
         with DB() as db:
+            me = db.one("SELECT * FROM gs_users WHERE id=%s", uid) if uid else None
+            mine = db.all("SELECT * FROM gs_games WHERE owner=%s AND done=0 AND gone=0", uid) if me else []
+            return {"now": now_ms(), "rev": db.rev(), "me": person(me) if me else None, "games": [game_out(r) for r in mine]}
+
+    @api.get("/all")
+    def everything(res: Response, rev: int = 0):
+        """The same for everyone, so Vercel keeps a copy of each version and the database is asked once."""
+        with DB() as db:
+            now = db.rev()  # read first: what follows can only be newer than this number says
             teams = [team_out(r) for r in db.all("SELECT * FROM gs_teams WHERE gone=0 ORDER BY made DESC")]
             names(db, teams)
-            games = {r["id"]: game_out(r) for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 ORDER BY ended DESC LIMIT %s", NEWEST)}
-            games.update((r["id"], game_out(r)) for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND (cup IS NOT NULL OR (done=0 AND (saved>%s OR owner=%s)))", now_ms() - 7200_000, uid or ""))
+            games = {r["id"]: r for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 ORDER BY ended DESC LIMIT %s", NEWEST)}
+            games.update((r["id"], r) for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 AND cup IS NOT NULL"))
             cups = [cup_out(r) for r in db.all("SELECT * FROM gs_cups WHERE gone=0 ORDER BY made DESC")]
-            me = db.one("SELECT user_id, username, name FROM users WHERE user_id=%s", uid) if uid else None
-        return {"now": now_ms(), "me": person(me) if me else None, "teams": teams, "games": list(games.values()), "cups": cups}
+        out = []
+        for r in games.values():
+            g = game_out(r); g["ev"] = [slim(e) for e in g["ev"]]; out.append(g)
+        res.headers["Cache-Control"] = "public, max-age=0, s-maxage=86400" if rev == now else FRESH
+        return {"rev": now, "teams": teams, "games": out, "cups": cups}
+
+    @api.get("/live")
+    def live(res: Response):
+        """Games being played, and what ended or was deleted in the last two minutes. Asked every couple of
+        seconds by everyone who is watching; Vercel answers all of them with one copy a second."""
+        t = now_ms()
+        with DB() as db:
+            rev = db.rev()
+            rows = db.all("SELECT * FROM gs_games WHERE saved>%s AND (saved>%s OR (done=0 AND gone=0))", t - 1800_000, t - 120_000)
+        res.headers["Cache-Control"] = "public, max-age=0, s-maxage=1, stale-while-revalidate=2"
+        return {"rev": rev, "games": [game_out(r) for r in rows if not r["gone"]], "gone": [r["id"] for r in rows if r["gone"]]}
 
     @api.get("/games/{id}")
-    def one_game(id: str):
+    def one_game(id: str, res: Response):
+        res.headers["Cache-Control"] = FRESH
         with DB() as db:
-            return {"now": now_ms(), "game": game_out(get(db, "gs_games", id))}
+            r = db.one("SELECT * FROM gs_games WHERE lower(id)=lower(%s) AND gone=0", id)
+            if not r:
+                raise HTTPException(404, "No game has this ID.")
+            return {"now": now_ms(), "game": game_out(r)}
 
     # ------------------------------------------------------------ teams
     def clean(db, b: TeamIn, was: Optional[dict] = None):
@@ -401,10 +444,10 @@ def install(app, connect, pwd, make_old_table):
         for m in b.men:
             name = m.name.strip()
             if m.uid:
-                u = db.one("SELECT user_id, name FROM users WHERE user_id=%s", m.uid.strip())
+                u = db.one("SELECT id, name FROM gs_users WHERE lower(id)=lower(%s)", m.uid.strip())
                 if not u:
                     raise HTTPException(422, f"No player has the ID {m.uid.strip()}.")
-                name, m.uid = u["name"], u["user_id"]
+                name, m.uid = u["name"], u["id"]
             if not name:
                 raise HTTPException(422, "Every player needs a name.")
             k = m.k if m.k in had and m.k not in used else code(8)  # keeps their past games when the team is edited
@@ -416,7 +459,7 @@ def install(app, connect, pwd, make_old_table):
     def add_team(b: TeamIn, uid: str = Depends(need)):
         with DB() as db:
             d, id = clean(db, b), "T" + code(7)
-            db.run("INSERT INTO gs_teams (id, owner, data, made) VALUES (%s,%s,%s,%s)", id, uid, json.dumps(d), now_ms())
+            db.run("INSERT INTO gs_teams (id, owner, data, made) VALUES (%s,%s,%s,%s)", id, uid, json.dumps(d), now_ms()); db.news()
         return {"team": {**d, "id": id, "owner": uid}}
 
     @api.put("/teams/{id}")
@@ -424,7 +467,7 @@ def install(app, connect, pwd, make_old_table):
         with DB() as db:
             was = team_out(get(db, "gs_teams", id, uid, True))
             d = clean(db, b, was)
-            db.run("UPDATE gs_teams SET data=%s WHERE id=%s", json.dumps(d), id)
+            db.run("UPDATE gs_teams SET data=%s WHERE id=%s", json.dumps(d), id); db.news()
         return {"team": {**d, "id": id, "owner": uid}}
 
     @api.delete("/teams/{id}")
@@ -436,7 +479,7 @@ def install(app, connect, pwd, make_old_table):
                 c = json.loads(r["data"])
                 if id in c["teams"] and any(not f["bye"] and f["gid"] not in done for f in c["fix"]):
                     raise HTTPException(409, "This team is in a tournament. Finish or delete the tournament first.")
-            db.run("UPDATE gs_teams SET gone=1 WHERE id=%s", id)
+            db.run("UPDATE gs_teams SET gone=1 WHERE id=%s", id); db.news()
         return {"ok": True}
 
     # ------------------------------------------------------------ games
@@ -467,7 +510,7 @@ def install(app, connect, pwd, make_old_table):
         return {"now": t, "game": {**d, "id": id, "owner": uid, "cup": b.cup, "done": False, "ver": 1, "saved": t, "ended": None}, "cup": cup}
 
     def keep(db, cup):
-        db.run("UPDATE gs_cups SET data=%s WHERE id=%s", json.dumps({k: cup[k] for k in ("n", "format", "teams", "fix")}), cup["id"])
+        db.run("UPDATE gs_cups SET data=%s WHERE id=%s", json.dumps({k: cup[k] for k in ("n", "format", "teams", "fix")}), cup["id"]); db.news()
 
     def advance(db, cup):
         wins = {}
@@ -494,7 +537,7 @@ def install(app, connect, pwd, make_old_table):
             if r["ver"] != b.ver and r["sid"] != b.sid:
                 raise HTTPException(409, "This game was changed on another device.")
             g, t = json.loads(r["data"]), now_ms()
-            ev = check_events(b.ev, g, g["ev"]); s = score(ev)
+            ev = check_events(b.ev, g); s = score(ev)
             if b.done and s[0] == s[1]:
                 raise HTTPException(422, "A game can't end level.")
             if r["done"] and cup and onward(cup, id) and (not b.done or (score(g["ev"])[0] > score(g["ev"])[1]) != (s[0] > s[1])):
@@ -505,8 +548,9 @@ def install(app, connect, pwd, make_old_table):
             db.run("UPDATE gs_games SET data=%s, done=%s, ended=%s, saved=%s, sid=%s, ver=ver+1 WHERE id=%s", json.dumps(g), int(b.done), ended, t, b.sid, id)
             if cup and (b.done or r["done"]):
                 advance(db, cup)
+            elif b.done or r["done"]:
+                db.news()
             out = {**g, "id": id, "owner": uid, "cup": r["cup"], "done": b.done, "ver": r["ver"] + 1, "saved": t, "ended": ended}
-        tell({"now": t, "game": out, "cup": cup})
         return {"now": t, "ver": out["ver"], "ended": ended, "cup": cup}
 
     @api.delete("/games/{id}")
@@ -519,13 +563,12 @@ def install(app, connect, pwd, make_old_table):
             r = get(db, "gs_games", id, uid, True)
             if r["done"]:
                 raise HTTPException(409, "Finished games stay.")
-            db.run("UPDATE gs_games SET gone=1 WHERE id=%s", id)
+            db.run("UPDATE gs_games SET gone=1, saved=%s WHERE id=%s", now_ms(), id)
             if cup:
                 for f in cup["fix"]:
                     if f["gid"] == id:
                         f["gid"] = None
                 keep(db, cup)
-        tell({"now": now_ms(), "gone": id, "cup": cup})
         return {"cup": cup}
 
     # ------------------------------------------------------------ tournaments
@@ -576,126 +619,11 @@ def install(app, connect, pwd, make_old_table):
             get(db, "gs_cups", id, uid, True)
             db.run("UPDATE gs_cups SET gone=1 WHERE id=%s", id)
             db.run("UPDATE gs_games SET cup=NULL WHERE cup=%s", id)  # games already played stay under Games
+            db.news()
         return {"ok": True}
 
-    # ------------------------------------------------------------ watching
-    @api.websocket("/live")
-    async def live(ws: WebSocket):
-        await ws.accept(); hub.all.add(ws)
-        try:
-            while True:
-                await ws.receive_text()
-        except (WebSocketDisconnect, RuntimeError):
-            pass
-        finally:
-            hub.all.discard(ws)
-
-    app.include_router(api)
+    return api
 
 
-# ---------------------------------------------------------------- from the old website
-def prepare(connect):
-    con = connect("basketball")
-    try:
-        with con.cursor() as cur:
-            for sql in TABLES:
-                cur.execute(sql)
-            con.commit()
-            cur.execute("SELECT GET_LOCK('gs_import', 30) AS ok")
-            try:
-                import_old(con, cur)
-                con.commit()
-            except Exception as e:  # the new site still works without the old data, and the next start tries again
-                con.rollback(); print("old data was not copied:", type(e).__name__, e)
-            finally:
-                cur.execute("SELECT RELEASE_LOCK('gs_import')")
-    finally:
-        con.close()
-
-
-def import_old(con, cur):
-    """Copy what is new in the old tables. Runs at every start; ids stay the same, so nothing is copied twice,
-    and something deleted on the new site stays deleted. The old tables are only read."""
-    def rows(sql, *a):
-        try:
-            cur.execute(sql, a); return cur.fetchall()
-        except pymysql.err.MySQLError as e:
-            print("import skipped:", e.args[0] if e.args else type(e).__name__); return []
-    t0 = now_ms()
-    names = {u["user_id"]: u["name"] for u in rows("SELECT user_id, name FROM users")}
-    look, have = {}, {r["id"] for r in rows("SELECT id FROM gs_teams")}
-
-    def team(id, n, ids, numbers=(4, 7, 11, 23)):
-        c, c2 = PAINT[sum(ord(x) * (i + 1) for i, x in enumerate(id or n)) % len(PAINT)]
-        men = [{"k": p, "no": numbers[j], "name": names.get(p) or "Player", "uid": p if p in names else None} for j, p in enumerate(ids) if p]
-        return {"n": n, "ab": n[:3].upper(), "c": c, "c2": c2, "ink": ink(c), "star": 0, "men": men}
-    for r in rows("SELECT * FROM teams ORDER BY Sl"):
-        ids = [r.get(f"player{i}_id") for i in (1, 2, 3, 4)]
-        look[r["team_id"]] = team(r["team_id"], r["team_name"], ids)
-        if r["team_id"] not in have:
-            cur.execute("INSERT IGNORE INTO gs_teams (id, owner, data, made) VALUES (%s,%s,%s,%s)", (r["team_id"], r["creator_id"], json.dumps(look[r["team_id"]]), t0 - 10_000_000 + (r.get("Sl") or 0)))
-
-    kept = {r["id"]: r for r in rows("SELECT id, done, ver, old, saved FROM gs_games WHERE old=1")}
-    tables = [list(r.values())[0] for r in rows("SELECT table_name FROM information_schema.tables WHERE table_schema='user_games'")]
-    for uid in tables:
-        if not re.fullmatch(r"USR[0-9A-Za-z]{1,17}", uid):
-            continue  # leftovers of the old "start match" button
-        for r in rows(f"SELECT * FROM user_games.`{uid}` ORDER BY Game_no"):
-            was = kept.get(r["game_id"])
-            if was and (was["done"] or was["ver"] > 1):
-                continue  # finished, or already carried on here
-            try:
-                d = json.loads(r["game_data"]) if r["game_data"] else {}
-            except ValueError:
-                d = {}
-            two, ev = [], []
-            clk = d.get("gameClock") or {}
-            full = int(clk.get("initialDuration") or 600); left = clk.get("remaining"); left = full if left is None else int(left)
-            full = max(60, min(3600, full)); at = max(0, min(full, full - left))
-            stats = d.get("playerStats") or {k: {"points": v} for k, v in (d.get("playerScores") or {}).items()}
-            for s, side in enumerate("AB"):
-                ids = (r[f"team{side}_players"] or "").split(",")
-                tid = r.get(f"team{side}_id") or f"{r['game_id']}{side}"
-                tm = {**(look.get(tid) or {}), **{k: v for k, v in team(tid, r[f"team{side}_name"], ids[:4]).items()}, "id": tid}
-                two.append(tm); total = 0; w = -1
-                for j, p in enumerate(ids[:4]):
-                    if not p:
-                        continue
-                    w += 1
-                    x = stats.get(p) or stats.get(f"{side}-{j}") or {}
-                    x = {k: int(x.get(k) or 0) for k in ("points", "rebounds", "assists")}
-                    total += x["points"]
-                    if any(x.values()):
-                        ev.append({"t": at, "k": "old", "s": s, "w": w, "p": x["points"], "reb": x["rebounds"], "ast": x["assists"], "pf": 0})
-                rest, fouls = int(d.get(f"score{side}") or 0) - total, int(d.get(f"foul{side}") or 0)
-                if rest or fouls:
-                    ev.append({"t": at, "k": "old", "s": s, "w": None, "p": rest, "reb": 0, "ast": 0, "pf": fouls})
-            if any(not t["men"] for t in two):
-                continue
-            done = r["status"] == "finished"
-            saved = int(clk.get("lastUpdated") or 0)
-            saved = saved if 1_500_000_000_000 < saved <= t0 else t0 - 30 * 86400_000 + (r.get("Game_no") or 0) * 1000
-            g = {"a": two[0], "b": two[1], "ev": ev, "end": at if done else 0, "full": full, "shotOn": True, "toOn": True, "T": at, "on": False, "ot": False, "base": 0, "to": [0, 0], "old": True}
-            cur.execute("""INSERT INTO gs_games (id, owner, done, old, saved, ended, data) VALUES (%s,%s,%s,1,%s,%s,%s)
-                ON DUPLICATE KEY UPDATE done=VALUES(done), saved=VALUES(saved), ended=VALUES(ended), data=VALUES(data)""", (r["game_id"], uid, int(done), saved, saved if done else None, json.dumps(g)))
-
-    cups = {r["id"] for r in rows("SELECT id FROM gs_cups")}
-    for r in rows("SELECT * FROM tournament_management.tournaments"):
-        id = f"C{r['tournament_id']}"
-        if id in cups:
-            continue
-        fx = rows("SELECT * FROM tournament_management.tournament_fixtures WHERE tournament_id=%s ORDER BY fixture_id", r["tournament_id"])
-        ids = [x["team_id"] for x in rows("SELECT team_id FROM tournament_management.tournament_teams WHERE tournament_id=%s", r["tournament_id"])]
-        fmt = "knockout" if str(r["format"]).lower().startswith("knock") else "league"
-        if len(ids) < 2:
-            continue
-        if fmt == "knockout" and fx and len(fx) & (len(fx) - 1) == 0 and all(f["team_b_id"] for f in fx):
-            ids = [t for f in fx for t in (f["team_a_id"], f["team_b_id"])]  # keep the pairs that were drawn
-        c = {"n": r["name"], "format": fmt, "teams": ids, "fix": draw(fmt, ids)}
-        when = {frozenset((f["team_a_id"], f["team_b_id"])): f["scheduled_time"] for f in fx if f.get("scheduled_time")}
-        for f in c["fix"]:
-            t = when.get(frozenset((f["a"], f["b"])))
-            if t:
-                f["at"] = t.strftime("%Y-%m-%dT%H:%M")
-        settle(c, {})
-        cur.execute("INSERT IGNORE INTO gs_cups (id, owner, data, made) VALUES (%s,%s,%s,%s)", (id, r["created_by_user_id"], json.dumps(c), t0 - 10_000_000 + r["tournament_id"]))
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(build())

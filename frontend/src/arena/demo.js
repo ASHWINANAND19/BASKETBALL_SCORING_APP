@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* A practice game with made-up teams: anyone can try the scorer without an account, and nothing of it is saved. */
 import { worth, HOOP } from './floor.js';
 const T = (id, n, ab, c, c2, ink, star, men) => ({ id, n, ab, c, c2, ink, star, men: men.map(([no, name], i) => ({ k: id + i, no, name })) });
