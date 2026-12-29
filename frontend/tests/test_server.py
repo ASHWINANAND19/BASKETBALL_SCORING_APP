@@ -180,3 +180,29 @@ def test_find_without_caring_about_capitals(c):
 def test_logins_last(c):
     """another copy of the server accepts a login made by this one"""
     me, h = person(c); arena.keys.clear(); assert everything(c, h)["me"]["id"] == me["id"]
+
+
+def test_new_password_ends_other_logins(c):
+    me, h = person(c); other = c.post("/v2/login", json={"username": me["username"], "password": "long enough"}).json()["token"]
+    r = c.put("/v2/me", headers=h, json={"name": "N", "password": "even longer", "current": "long enough"}); assert r.status_code == 200
+    assert c.get("/v2/me", headers={"Authorization": "Bearer " + other}).json()["me"] is None and c.put("/v2/me", headers=h, json={"name": "N"}).status_code == 401
+    assert c.put("/v2/me", headers={"Authorization": "Bearer " + r.json()["token"]}, json={"name": "N"}).status_code == 200
+
+
+def test_late_save(c):
+    """a save that a slow connection delivers after a newer one changes nothing"""
+    _, h = person(c); g = game(c, h, team(c, h, "L1"), team(c, h, "L2"))
+    send = lambda seq, ev, done=False: c.put(f"/v2/games/{g['id']}", headers=h, json={"ver": 1, "sid": "phone", "seq": seq, "ev": ev, "T": 5, "done": done})
+    assert send(20, pts(0, 21), True).status_code == 200 and send(10, pts(0, 3)).status_code == 200
+    now = c.get(f"/v2/games/{g['id']}").json()["game"]; assert now["done"] and arena.score(now["ev"]) == [21, 0]
+
+
+def test_odd_text(c):
+    _, h = person(c); h = {**h, "Content-Type": "application/json"}
+    for m, p, b in (("PUT", "/me", '{"name":"\\ud800"}'), ("POST", "/login", '{"username":"a\\u0000","password":"x"}')):
+        assert c.request(m, "/v2" + p, content=b, headers=h).status_code == 422
+    assert c.get("/v2/games/%00").status_code == 422
+
+
+def test_login_limit_ignores_spaces(c):
+    assert [c.post("/v2/login", json={"username": " " * i + "nobody.here", "password": "x"}).status_code for i in range(11)][-1] == 429

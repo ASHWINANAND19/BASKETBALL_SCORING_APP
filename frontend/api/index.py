@@ -6,6 +6,7 @@ Copies of this program come and go, so nothing is remembered between requests ex
 Nothing here keeps running totals. Records, averages and standings are counted from the
 plays of each game, so saving or finishing a game twice can never count it twice.
 """
+import hashlib
 import json
 import os
 import secrets
@@ -18,6 +19,8 @@ import bcrypt
 import jwt
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, field_validator
 
@@ -112,14 +115,14 @@ def check_events(raw: List[dict], g: dict) -> List[dict]:
     for e in raw:
         try:
             k, s, w, t = e.get("k"), e.get("s"), e.get("w"), float(e.get("t", 0))
-            if k not in KINDS or s not in (0, 1) or isinstance(s, bool) or not 0 <= t <= g["full"] + 1:
+            if k not in KINDS or type(s) is not int or s not in (0, 1) or not 0 <= t <= g["full"] + 1:
                 raise bad("unknown play")
             if w is not None and (isinstance(w, bool) or not isinstance(w, int) or not 0 <= w < men[s]):
                 raise bad("unknown player")
             o: Dict[str, Any] = {"t": round(t, 1), "k": k, "s": s, "w": w, "p": 0}
             if k in ("fg", "ft"):
                 v = 1 if k == "ft" else e.get("v")
-                if v not in (1, 2):
+                if type(v) is not int or v not in (1, 2):
                     raise bad("a shot is worth 1 or 2")
                 o.update(v=v, made=bool(e.get("made")), p=v if e.get("made") else 0)
                 if e.get("x") is not None:
@@ -186,7 +189,8 @@ class SaveIn(BaseModel):
     T: float = Field(ge=0, le=3601)
     on: bool = False
     ot: bool = False
-    base: int = 0
+    base: int = Field(default=0, ge=0, le=4000)
+    seq: int = Field(default=0, ge=0, le=2**53)  # goes up with every save of one device
     to: List[int] = Field(default=[0, 0], min_length=2, max_length=2)
     done: bool = False
 
@@ -284,17 +288,23 @@ def build() -> APIRouter:
     api = APIRouter(prefix="/v2")
 
     # ------------------------------------------------------------ accounts
-    def token(uid):
-        return jwt.encode({"uid": uid, "v": 2, "exp": datetime.now(timezone.utc) + timedelta(days=30)}, secret(), algorithm="HS256")
+    stamp = lambda h: hashlib.sha256(h.encode()).hexdigest()[:16]  # changes with the password, which ends every older login
+
+    def token(uid, h):
+        return jwt.encode({"uid": uid, "v": 3, "h": stamp(h), "exp": datetime.now(timezone.utc) + timedelta(days=30)}, secret(), algorithm="HS256")
 
     def maybe(authorization: str = Header(default="")) -> Optional[str]:
         if not authorization:
             return None
         try:
             p = jwt.decode(authorization.removeprefix("Bearer "), secret(), algorithms=["HS256"])
-            return p["uid"] if p.get("v") == 2 else None
-        except (jwt.InvalidTokenError, KeyError):
+        except jwt.InvalidTokenError:
             return None
+        if p.get("v") != 3:
+            return None
+        with DB() as db:
+            u = db.one("SELECT hash FROM gs_users WHERE id=%s", p.get("uid"))
+        return p["uid"] if u and stamp(u["hash"]) == p.get("h") else None
 
     def need(uid: Optional[str] = Depends(maybe)) -> str:
         if not uid:
@@ -317,7 +327,7 @@ def build() -> APIRouter:
 
     @api.post("/signup")
     def signup(b: SignUp, r: Request):
-        slow_down("up " + who(r), 10, 3600)
+        slow_down("up " + who(r), 40, 3600)  # phones on one mobile network or hall wifi share an address
         name = b.name.strip()
         if not name:
             raise HTTPException(422, "Enter your name.")
@@ -331,16 +341,17 @@ def build() -> APIRouter:
                     raise HTTPException(409, "This username is taken. Try another one.")
             else:
                 raise HTTPException(500, "Something went wrong. Try again.")
-        return {"token": token(uid), "me": {"id": uid, "name": name, "username": b.username}}
+        return {"token": token(uid, h), "me": {"id": uid, "name": name, "username": b.username}}
 
     @api.post("/login")
     def login(b: LogIn, r: Request):
-        slow_down(f"in {who(r)} {b.username.lower()}", 10, 300)
+        slow_down("in " + who(r), 60, 300)
+        slow_down(f"in {who(r)} {b.username.strip().lower()}", 10, 300)
         with DB() as db:
             u = db.one("SELECT * FROM gs_users WHERE lower(username)=lower(%s)", b.username.strip())
         if not u or not fits(b.password, u["hash"]):
             raise HTTPException(401, "That username and password don't match.")
-        return {"token": token(u["id"]), "me": person(u)}
+        return {"token": token(u["id"], u["hash"]), "me": person(u)}
 
     @api.put("/me")
     def change_me(b: MeIn, r: Request, uid: str = Depends(need)):
@@ -355,9 +366,10 @@ def build() -> APIRouter:
             if b.password:
                 if not b.current or not fits(b.current, u["hash"]):
                     raise HTTPException(403, "Your current password isn't right.")
-                db.run("UPDATE gs_users SET hash=%s WHERE id=%s", hashed(b.password), uid)
+                u["hash"] = hashed(b.password)
+                db.run("UPDATE gs_users SET hash=%s WHERE id=%s", u["hash"], uid)
             db.run("UPDATE gs_users SET name=%s WHERE id=%s", b.name.strip(), uid); db.news()
-        return {"me": {"id": uid, "name": b.name.strip(), "username": u["username"]}}
+        return {"token": token(uid, u["hash"]), "me": {"id": uid, "name": b.name.strip(), "username": u["username"]}}
 
     # ------------------------------------------------------------ reading
     def names(db, teams):
@@ -457,6 +469,7 @@ def build() -> APIRouter:
 
     @api.post("/teams")
     def add_team(b: TeamIn, uid: str = Depends(need)):
+        slow_down("new " + uid, 200, 86400)
         with DB() as db:
             d, id = clean(db, b), "T" + code(7)
             db.run("INSERT INTO gs_teams (id, owner, data, made) VALUES (%s,%s,%s,%s)", id, uid, json.dumps(d), now_ms()); db.news()
@@ -485,6 +498,7 @@ def build() -> APIRouter:
     # ------------------------------------------------------------ games
     @api.post("/games")
     def new_game(b: GameIn, uid: str = Depends(need)):
+        slow_down("new " + uid, 200, 86400)
         with DB() as db:
             cup = None
             if b.cup:
@@ -533,16 +547,18 @@ def build() -> APIRouter:
             if first["cup"]:
                 c = db.one("SELECT * FROM gs_cups WHERE id=%s AND gone=0 FOR UPDATE", first["cup"])
                 cup = cup_out(c) if c else None
-            r = db.one("SELECT * FROM gs_games WHERE id=%s FOR UPDATE", id)
+            r = get(db, "gs_games", id, uid, True)
             if r["ver"] != b.ver and r["sid"] != b.sid:
                 raise HTTPException(409, "This game was changed on another device.")
             g, t = json.loads(r["data"]), now_ms()
+            if b.seq and r["sid"] == b.sid and b.seq <= g.get("seq", 0):  # a slow connection delivered an old save late
+                return {"now": t, "ver": r["ver"], "ended": r["ended"], "cup": None}
             ev = check_events(b.ev, g); s = score(ev)
             if b.done and s[0] == s[1]:
                 raise HTTPException(422, "A game can't end level.")
             if r["done"] and cup and onward(cup, id) and (not b.done or (score(g["ev"])[0] > score(g["ev"])[1]) != (s[0] > s[1])):
                 raise HTTPException(409, "The next round has already started, so this result stays.")
-            g.update(ev=ev, T=min(b.T, g["full"]), on=b.on and not b.done, ot=b.ot, base=b.base, to=b.to,
+            g.update(ev=ev, T=min(b.T, g["full"]), on=b.on and not b.done, ot=b.ot, base=b.base, to=b.to, seq=b.seq,
                      end=max([1, b.T] + [e["t"] for e in ev]) if b.done else 0)
             ended = (r["ended"] or t) if b.done else None
             db.run("UPDATE gs_games SET data=%s, done=%s, ended=%s, saved=%s, sid=%s, ver=ver+1 WHERE id=%s", json.dumps(g), int(b.done), ended, t, b.sid, id)
@@ -580,6 +596,7 @@ def build() -> APIRouter:
 
     @api.post("/cups")
     def new_cup(b: CupIn, uid: str = Depends(need)):
+        slow_down("new " + uid, 200, 86400)
         if not b.n.strip():
             raise HTTPException(422, "Give the tournament a name.")
         with DB() as db:
@@ -627,3 +644,9 @@ def build() -> APIRouter:
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(build())
+
+
+@app.exception_handler(RequestValidationError)
+@app.exception_handler(psycopg.DataError)
+def odd(_, e):  # the reason isn't sent back: it can hold characters that no answer can carry
+    return JSONResponse({"detail": "Something here isn't filled in right."}, 422)

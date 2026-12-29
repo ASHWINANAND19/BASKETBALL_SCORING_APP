@@ -1,17 +1,19 @@
 /* Talking to the server: loading everything, saving a game while it is being scored, and hearing about live games. */
 import * as D from './data.js';
-const mem = {}, disk = { get: k => { try { return localStorage.getItem(k) } catch (e) { return mem[k] ?? null } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch (e) { mem[k] = v } }, keys: () => { try { return Object.keys(localStorage) } catch (e) { return Object.keys(mem) } } };
+const mem = {}, disk = { get: k => { try { return localStorage.getItem(k) ?? mem[k] ?? null } catch (e) { return mem[k] ?? null } }, set: (k, v) => { delete mem[k]; try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch (e) { try { localStorage.removeItem('gs-all'); if (k !== 'gs-all') localStorage.setItem(k, v) } catch (x) { mem[k] = v } } }, keys: () => { try { return Object.keys(localStorage) } catch (e) { return Object.keys(mem) } } };
 let key = disk.get('gs-key'); const SID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 export const on = { change() { }, out() { }, sync() { }, taken() { } }; // app.js listens here
 let edits = 0; // how often this device changed something
 /* plain: asked without the login, so that Vercel can answer everyone with the same copy */
 export async function call(method, path, body, { plain, ...more } = {}) {
-  let r; try { r = await fetch('/v2' + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(key && !plain ? { Authorization: 'Bearer ' + key } : {}) }, body: body && JSON.stringify(body), ...more }) } catch (e) { throw Object.assign(new Error('We can\'t reach the server. Check your connection and try again.'), { status: 0 }) }
-  const d = await r.json().catch(() => ({})); if (r.ok) { if (method !== 'GET') edits++; return d } if (r.status === 401 && key && path !== '/login') { logout(); on.out() }
-  throw Object.assign(new Error(typeof d.detail === 'string' ? d.detail : r.status === 422 ? 'Something here isn\'t filled in right.' : 'Something went wrong. Try again in a moment.'), { status: r.status });
+  const used = key, cut = new AbortController(), t = setTimeout(() => cut.abort(), 2e4); // a dead connection must not hold up the next try
+  let r; try { r = await fetch('/v2' + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(key && !plain ? { Authorization: 'Bearer ' + key } : {}) }, body: body && JSON.stringify(body), signal: cut.signal, ...more }) } catch (e) { clearTimeout(t); throw Object.assign(new Error('We can\'t reach the server. Check your connection and try again.'), { status: 0 }) }
+  const d = await r.json().catch(() => null); clearTimeout(t); if (r.ok && !d) throw Object.assign(new Error('The connection broke off. Try again.'), { status: 0 }); if (r.ok) { if (method !== 'GET') edits++; return d } if (r.status === 401 && key && key === used && path !== '/login') { logout(); on.out() }
+  throw Object.assign(new Error(d && typeof d.detail === 'string' ? d.detail : r.status === 422 ? 'Something here isn\'t filled in right.' : 'Something went wrong. Try again in a moment.'), { status: r.status });
 }
 export const loggedIn = () => !!key;
 export async function login(path, body) { const d = await call('POST', path, body); key = d.token; disk.set('gs-key', key); D.store.me = d.me; D.link(); refresh(); return d.me }
+export function renew(d) { key = d.token; disk.set('gs-key', key); D.store.me = d.me; D.link() } // a new password ends all other logins
 export function logout() { key = null; disk.set('gs-key', null); disk.set('gs-all', null); D.store.me = null; for (const g of D.waiting()) if (!g.live) D.drop(g.id); D.link() }
 
 /* ---------- everything on the site ---------- */
@@ -31,11 +33,12 @@ export function first() { try { const d = JSON.parse(disk.get('gs-all')); if (d)
 
 /* ---------- saving a game ---------- */
 const out = new Map(), bare = ({ fly, m, ...e }) => e; // out: games with something still to send
-const pack = g => ({ ver: g.ver, sid: SID, ev: g.ev.map(bare), T: Math.min(g.T, g.full), on: !!g.on, ot: !!g.ot, base: g.base || 0, to: g.to, done: !!g.done });
+let seq = 0; // tells the server which of two saves is the newer one
+const pack = g => ({ ver: g.ver, sid: SID, seq: seq = Math.max(seq + 1, Date.now()), ev: g.ev.map(bare), T: Math.min(g.T, g.full), on: !!g.on, ot: !!g.ot, base: g.base || 0, to: g.to, done: !!g.done });
 export const unsaved = () => out.size;
 export function save(g, wait = 250) { if (g.demo) return; let o = out.get(g.id); if (!o) out.set(g.id, o = { g, n: 0 }); o.dirty = true; o.g = g; disk.set('gs-game-' + g.id, JSON.stringify(pack(g))); clearTimeout(o.t); if (!o.busy) o.t = setTimeout(() => send(o), wait) }
 async function send(o, sid) {
-  const { g } = o, b = pack(g); if (o.sid) b.sid = o.sid; o.busy = true; o.dirty = false;
+  const { g } = o, b = pack(g); if (o.sid) b.sid = o.sid; if (o.seq) { b.seq = o.seq; o.seq = 0 } o.busy = true; o.dirty = false;
   try {
     const d = await call('PUT', '/games/' + g.id, b); o.busy = false; o.sid = null; o.n = 0; g.ver = d.ver; g.saved = d.now; D.store.skew = d.now - Date.now(); if (g.done) g.ended = d.ended;
     if (o.dirty) { disk.set('gs-game-' + g.id, JSON.stringify(pack(g))); o.t = setTimeout(() => send(o), 60) } else { out.delete(g.id); disk.set('gs-game-' + g.id, null) } D.place(g); if (d.cup) D.putCup(d.cup); else D.link(); on.sync(true); if (b.done) on.change();
@@ -45,7 +48,7 @@ async function send(o, sid) {
   }
 }
 /* a game that this phone couldn't send before it was closed */
-function restore() { for (const k of disk.keys()) if (k.startsWith('gs-game-')) { const id = k.slice(8), g = D.find(id); if (out.has(id) || !D.store.me) continue; if (!g || !g.mine) { if (D.store.state === 'ok' && !g) disk.set(k, null); continue } try { const b = JSON.parse(disk.get(k)); Object.assign(g, { ev: b.ev, T: b.T, on: false, ot: b.ot, base: b.base, to: b.to, done: b.done, ver: b.ver, end: b.done ? Math.max(1, b.T, ...b.ev.map(e => e.t)) : 0, ended: b.done ? g.ended || D.now() : null }); D.place(g); const o = { g, n: 0, sid: b.sid }; out.set(id, o); send(o) } catch (e) { disk.set(k, null) } } D.link() }
+function restore() { for (const k of disk.keys()) if (k.startsWith('gs-game-')) { const id = k.slice(8), g = D.find(id); if (out.has(id) || !D.store.me) continue; if (!g || !g.mine) { if (D.store.state === 'ok' && !g) disk.set(k, null); continue } try { const b = JSON.parse(disk.get(k)); Object.assign(g, { ev: b.ev, T: b.T, on: false, ot: b.ot, base: b.base, to: b.to, done: b.done, ver: b.ver, end: b.done ? Math.max(1, b.T, ...b.ev.map(e => e.t)) : 0, ended: b.done ? g.ended || D.now() : null }); D.place(g); const o = { g, n: 0, sid: b.sid, seq: b.seq }; out.set(id, o); send(o) } catch (e) { disk.set(k, null) } } D.link() }
 /* leaving the page: the clock stops for everyone watching */
 export function leaving(g) { if (!g || g.demo || g.done || !key) return; g.on = false; const o = out.get(g.id); disk.set('gs-game-' + g.id, JSON.stringify({ ...pack(g), ...(o && o.sid ? { sid: o.sid } : {}) })); call('PUT', '/games/' + g.id, pack(g), { keepalive: true }).then(d => { g.ver = d.ver; if (!out.has(g.id)) disk.set('gs-game-' + g.id, null) }).catch(() => { }) }
 

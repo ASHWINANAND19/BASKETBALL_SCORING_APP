@@ -15,11 +15,11 @@ const touch = matchMedia('(pointer:coarse)').matches;
 const paintBg = () => { const c = paintCourt(Object.assign(document.createElement('canvas'), { width: 1200, height: 880 }), {}); c.toBlob(b => document.documentElement.style.setProperty('--court', `url(${URL.createObjectURL(b)})`), 'image/jpeg', .9) };
 
 /* ---------- arena: one 3D scene, moved between the pages that show it ---------- */
-let A = null, last = 0, raf = 0, slow = 0, seen = 0;
+let A = null, wall = Date.now(), last = 0, raf = 0, slow = 0, seen = 0;
 function arena() { if (A) return A; try { if (!window.Arena) throw 0; A = new window.Arena({ lite: touch || innerWidth < 700, still: calm.matches }) } catch (e) { A = new Flat() } return A }
 function stage(sel, view, now) { const el = $(sel); if (!el || !A) return; const moved = A.el.parentNode !== el; A.mount(el); A.view(view, now || moved && !A.pose); }
 function frame(ts) {
-  raf = requestAnimationFrame(frame); const dt = Math.min(.05, (ts - last) / 1000 || .016); last = ts; step(dt);
+  raf = requestAnimationFrame(frame); const dt = Math.min(.05, (ts - last) / 1000 || .016); step(dt, (Date.now() - wall) / 1000); wall = Date.now(); last = ts;
   if (venue && scrollY < venueEnd) venue.tick(dt);
   if (A && A.el.isConnected && core.view === 'score') { const drew = A.tick(dt); if (drew && ++seen > 50 && A.r) { slow = slow * .95 + dt * .05; if (slow > .026 && A.q > .55) { A.q -= .15; seen = 0; slow = 0; A.size() } } }
 }
@@ -142,6 +142,8 @@ function paint() {
   const a = $('#ask'); a.innerHTML = S.over ? '' : pend ? `<b>${pend.v === 2 ? '2 points' : '1 point'}</b><span>Who shot it?</span><div class="seg"><button data-m="0" aria-pressed="${!miss}">Made</button><button data-m="1" aria-pressed="${miss}">Missed</button></div><button class="x" data-x aria-label="Cancel this shot">Cancel</button>` : S.ot ? '<span>Overtime. First team to score 2 wins.</span>' : '<span>Tap the court where the shot was taken</span>'; a.classList.toggle('on', !!pend); a.classList.toggle('up', !!pend && pend.y > 5);
   if (!pend && g.demo && !S.over) a.innerHTML = '<span>Practice. Tap where the shot was taken</span>'; const p = $('#pend'); p.hidden = !pend; if (pend) { const q = A.at(pend.x, pend.y); p.style.transform = `translate(${q.x}px,${q.y}px)` } clock();
 }
+/* the screen stays on while the clock runs, or the phone would lock in the middle of a game */
+let lamp = null, asked = false; async function awake() { const want = core.view === 'score' && !!S && S.on && !document.hidden; if (want && !lamp && !asked && navigator.wakeLock) { asked = true; try { lamp = await navigator.wakeLock.request('screen'); lamp.onrelease = () => lamp = null } catch (e) { } setTimeout(() => asked = false, 5e3) } else if (!want && lamp) { lamp.release(); lamp = null } }
 let ck = '';
 function clock() {
   const c = $('#clock'), sh = $('#shot'); if (!c) return; const t = S.tl > 0 ? mmss(S.tl) : S.ot ? 'OT' : mmss(g.full - g.T), sub = S.tl > 0 ? 'Time-out' : S.on ? 'Tap to stop' : 'Tap to start', k = t + sub + Math.ceil(S.shot) + S.on; if (k === ck && c.firstChild) return; ck = k;
@@ -149,7 +151,7 @@ function clock() {
 }
 let au; const beep = () => { try { const o = au.createOscillator(), v = au.createGain(); o.type = 'square'; o.frequency.value = 330; v.gain.setValueAtTime(.12, au.currentTime); v.gain.exponentialRampToValueAtTime(.001, au.currentTime + .7); o.connect(v).connect(au.destination); o.start(); o.stop(au.currentTime + .7) } catch (e) { } };
 function scoreStep(dt) {
-  if (!g) return; if (S.tl > 0) { S.tl = Math.max(0, S.tl - dt); clock() }
+  if (!g) return; if (dt > 60 && S.on) { S.on = false; sync(0); clock(); toast('The clock was stopped while this page was away. Check the time.', true); return } if (S.tl > 0) { S.tl = Math.max(0, S.tl - dt); clock() }
   if (S.on && !S.over) { if ((beat += dt) > 20) { beat = 0; sync() } if (!S.ot) g.T = Math.min(g.full, g.T + dt); const was = S.shot; S.shot = Math.max(0, S.shot - dt); if (was > 0 && !S.shot && S.shotOn) beep(); clock(); if (g.T >= g.full && !S.ot) { beep(); time() } }
   if (auto && !S.over && (auto -= dt) <= 0) { auto = .85; bot() }
   if (pend && A.mv) { const q = A.at(pend.x, pend.y); $('#pend').style.transform = `translate(${q.x}px,${q.y}px)` }
@@ -185,7 +187,7 @@ function wire() {
   };
 }
 function undo() { if (S.over || !g.ev.length) return; const e = g.ev.pop(); if (e.m && A) A.drop(e.m); if (e.k === 'to') { S.to[e.s] = 0; S.tl = 0 } $('#say').textContent = 'Undone'; if (S.ot && !g.ev.some(x => x.t >= g.full) && D.score(g)[0] !== D.score(g)[1]) S.ot = 0; sync(); paint() }
-addEventListener('keydown', e => { if (core.view !== 'score' || $('#sheet').open || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select')) return; const k = e.key.toLowerCase(), q = { a: [0, 1], s: [0, 2], k: [1, 1], l: [1, 2] }[k]; if (q) shot(q[0], null, null, null, q[1], true); else if (k === 'z') undo(); else if (k === 'escape') { pend = null; paint() } else if (k === ' ' && e.target === body) { e.preventDefault(); $('#clock').click() } });
+addEventListener('keydown', e => { if (core.view !== 'score' || $('#sheet').open || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select')) return; const k = e.key.toLowerCase(), q = { a: [0, 1], s: [0, 2], k: [1, 1], l: [1, 2] }[k]; if (q) shot(q[0], null, null, null, q[1], true); else if (k === 'z') undo(); else if (k === 'escape') { pend = null; paint() } else if (k === ' ' && e.target === body) { e.preventDefault(); $('#clock').click() } });
 export const copyLink = async g => { const u = location.href.split('#')[0] + '#game/' + g.id; try { await navigator.clipboard.writeText(u); toast('Link copied') } catch (e) { pop(`<span><b>Link for fans</b><small class="link">${esc(u)}</small></span>`, [['Close', () => { }, 'w2']]) } };
 export async function removeGame(x, then) { if (!x) return; try { const d = await api.call('DELETE', '/games/' + x.id); D.drop(x.id); if (g === x) g = null; if (d.cup) D.putCup(d.cup); else D.link(); strip(); then() } catch (e) { toast(e.message) } }
 let tt = 0; export function toast(t, stay) { const d = $('#toast'); d.textContent = t; d.classList.toggle('on', !!t); clearTimeout(tt); if (t && !stay) tt = setTimeout(() => d.classList.remove('on'), 3600) }
@@ -216,8 +218,9 @@ function aim(v, id, k) {
   if (v === 'score') { const x = id && find(id); ctx.score = !id ? undefined : x && (x.mine || x.demo) && !x.done ? x : null; if (id === 'practice') ctx.score = ctx.practice }
   if (v === 'game') { ctx.game = find(id) || null; if (!ctx.game && id && id !== 'practice') api.call('GET', '/games/' + encodeURIComponent(id)).then(d => { D.place(d.game); D.link(); if (location.hash.slice(1) === 'game/' + id) route(true) }).catch(() => { }) }
 }
+const parts = () => location.hash.slice(1).split('/').map(x => { try { return decodeURIComponent(x) } catch (e) { return x } });
 export function route(again) {
-  const [w, ...arg] = location.hash.slice(1).split('/').map(decodeURIComponent), v = pages[w] ? w : 'home', from = core.view, at0 = location.hash; if (at0 === core.at && core.up && again !== true) return; const my = ++turn; if (core.up && pages[from].leave) pages[from].leave(); if ($('#sheet').open) $('#sheet').close(); core.at = at0;
+  const [w, ...arg] = parts(), v = pages[w] ? w : 'home', from = core.view, at0 = location.hash; if (at0 === core.at && core.up && again !== true) return; const my = ++turn; if (core.up && pages[from].leave) pages[from].leave(); if ($('#sheet').open) $('#sheet').close(); core.at = at0;
   const enter = () => { if (my !== turn) return; aim(v, ...arg); core.from = core.up ? from : null; core.view = v; body.dataset.view = v; if (A && A.el.parentNode) A.el.remove(); forget(); venue = null; reel = []; onscroll = null; main.innerHTML = pages[v].html(); scrollTo(0, 0); here(); pages[v].enter && pages[v].enter(); reveal(main); core.up = true; main.classList.remove('out'); return { player: $('.pb .huge', main), team: $('.band', main), game: $('.gh', main) }[v] };
   const at = x => { const i = NAV.findIndex(n => n[2].split(' ').includes(x)); return i < 0 ? x === 'home' ? -1 : 9 : i }, src = pressed; pressed = null;
   if (!core.up || calm.matches) enter(); else if (!travel(enter, src, at(v) < at(from) ? -1 : 1, v === 'score' ? 'court' : '')) { main.classList.add('out'); setTimeout(enter, 190) }
@@ -231,13 +234,14 @@ document.addEventListener('click', e => {
   else if ('newgame' in b.dataset || 'start' in b.dataset) { if (!me.in && 'start' in b.dataset) go('score'); else newGame() } else reopen(G());
 });
 let sk = 0;
-function step(dt) {
-  if ((sk += dt) > .25) { sk = 0; let old = false; for (const x of D.lives()) { if (D.now() - x.saved > (x.on ? 3e5 : 18e5)) old = true; const c = $(`#strip .on[data-game="${x.id}"]`); if (!c) { old = true; continue } const s = D.score(x), t = left(x); if ($('em', c).textContent !== t) $('em', c).textContent = t; $$('b', c).forEach((b, i) => { if (b.textContent !== '' + s[i]) b.textContent = s[i] }) } if (old) { D.link(); strip() } }
-  if (core.view === 'home') heroStep(dt); else if (core.view === 'game') gameStep(); else if (core.view === 'score' && ctx.score !== null) scoreStep(dt); if (reel.length) headStep(dt); for (const f of frameHooks) f(core.view);
+/* real: seconds on the wall, for the game clock. A slow phone draws fewer frames but must not slow the clock */
+function step(dt, real = dt) {
+  if ((sk += dt) > .25) { sk = 0; awake(); let old = false; for (const x of D.lives()) { if (D.now() - x.saved > (x.on ? 3e5 : 18e5)) old = true; const c = $(`#strip .on[data-game="${x.id}"]`); if (!c) { old = true; continue } const s = D.score(x), t = left(x); if ($('em', c).textContent !== t) $('em', c).textContent = t; $$('b', c).forEach((b, i) => { if (b.textContent !== '' + s[i]) b.textContent = s[i] }) } if (old) { D.link(); strip() } }
+  if (core.view === 'home') heroStep(dt); else if (core.view === 'game') gameStep(); else if (core.view === 'score' && ctx.score !== null) scoreStep(auto ? dt : real); if (reel.length) headStep(dt); for (const f of frameHooks) f(core.view);
 }
 /* new facts from the server: pages that only show things are drawn again where they stand, forms and the scorer are left alone */
 const CALM = ['home', 'games', 'stats', 'teams', 'team', 'player', 'cups', 'cup', 'account'];
-export function redraw() { const v = core.view; if (!core.up || $('#sheet').open || main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return; const y = scrollY, x = $$('.scroll', main).map(e => e.scrollLeft); if (pages[v].leave) pages[v].leave(); aim(v, ...location.hash.slice(1).split('/').slice(1).map(decodeURIComponent)); venue = null; reel = []; main.innerHTML = pages[v].html(); pages[v].enter && pages[v].enter(); $('.hero')?.classList.remove('first'); $$('.scroll', main).forEach((e, i) => e.scrollLeft = x[i] || 0); scrollTo(0, y); if (onscroll) onscroll() }
+export function redraw() { const v = core.view; if (!core.up || $('#sheet').open || main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return; const y = scrollY, x = $$('.scroll', main).map(e => e.scrollLeft); if (pages[v].leave) pages[v].leave(); aim(v, ...parts().slice(1)); venue = null; reel = []; main.innerHTML = pages[v].html(); pages[v].enter && pages[v].enter(); $('.hero')?.classList.remove('first'); $$('.scroll', main).forEach((e, i) => e.scrollLeft = x[i] || 0); scrollTo(0, y); if (onscroll) onscroll() }
 let sig = '', late = true; // late: a form that was opened before its team or tournament had arrived
 api.on.change = liveId => {
   strip(); links(); const now = [D.store.state, me.id, D.teams.map(t => t.id + t.n + t.c + t.mine + t.men.map(m => m.name + m.no)), D.games.map(g => g.id + g.ver).sort(), D.waiting().map(g => g.id), D.cups.map(c => c.n + JSON.stringify(c.fix.map(f => [f.a, f.b, f.gid, f.at, !!f.live])))].join('|'), first = sig === ''; if (now === sig) return; sig = now;

@@ -21,6 +21,9 @@ GameScorer: score 3x3 basketball games (first to 21), watch them live, and keep 
 - A player is known by the key `k` inside a team, not by place or number; `uid` links them to an account. Games hold a copy of both teams as they were.
 - The draw exists twice and must stay equal: `draw` in `api/index.py` and in `data.js`.
 - A game save carries `ver` and `sid`; another device's save gives a 409. An answer from the server can be older than what is on screen, so compare `ver` first.
+- Saves also carry `seq`, which only goes up: the server ignores a save that arrives after a newer one from the same device. A login token holds a stamp of the password, so a new password ends all other logins.
+- Text from people goes into pages as HTML strings: always through `esc()`. `vercel.json` also sends a Content-Security-Policy, so a new outside script, picture or address must be added there.
+- The site gets the newest 500 finished games plus all tournament games, and counts stats from those only.
 - Server copies share no memory: login limits, the login secret and `rev` live in the database.
 - `rev` counts changes to teams, finished games, tournaments and names. Every write that touches those must call `db.news()` last, or viewers keep an old copy (`/v2/all?rev=N` is kept by Vercel for a day).
 - `/v2/all` and `/v2/live` are the same for everyone and cached: never put anything about the asker in them. That is what `/v2/me` is for.
