@@ -1456,3 +1456,17 @@ async def get_teams():
     finally:
         cursor.close()
         conn.close()
+
+
+# ========== The redesigned website ==========
+# Its API lives under /v2 (arena.py). The endpoints above are the old website's: they check nobody's
+# login, so once the new site is live set OLD_API=off and they stop answering.
+from starlette.middleware.gzip import GZipMiddleware
+import arena
+
+arena.install(app, get_db_connection, pwd_context, create_user_game_table)
+
+if os.getenv("OLD_API", "on").lower() == "off":
+    app.router.routes = [r for r in app.router.routes if getattr(r, "path", "") == "/" or getattr(r, "path", "").startswith("/v2")]
+
+app.add_middleware(GZipMiddleware, minimum_size=1000)
