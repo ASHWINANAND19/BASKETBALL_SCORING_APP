@@ -115,8 +115,10 @@ def test_a_game(c):
     assert save(c, h, stale, pts(0, 21), done=True).status_code == 200  # and again: still one game
     got = [x for x in everything(c)["games"] if x["id"] == g["id"]]
     assert len(got) == 1 and got[0]["done"] and arena.score(got[0]["ev"]) == [21, 0]
-    assert c.delete(f"/v2/games/{g['id']}", headers=h).status_code == 409
     g["ver"] = stale["ver"]; assert save(c, h, g, pts(0, 20)).status_code == 200  # back to the scorer
+    save(c, h, g, pts(0, 21), done=True); n = c.get("/v2/me").json()["rev"]
+    assert c.delete(f"/v2/games/{g['id']}", headers=h).status_code == 200  # a finished game can go too
+    assert c.get("/v2/me").json()["rev"] == n + 1 and g["id"] not in {x["id"] for x in everything(c)["games"]}
 
 
 @pytest.mark.parametrize("n", range(2, 9))
@@ -151,6 +153,7 @@ def test_knockout(c):
     r = save(c, h, g2, pts(0, 21), done=True).json()["cup"]; assert [r["fix"][2][k] for k in "ab"] == [T[0]["id"], T[2]["id"]]
     assert c.delete(f"/v2/teams/{T[3]['id']}", headers=h).status_code == 409
     f = play(2, T[0], T[2]); assert save(c, h, g, pts(1, 21), done=True).status_code == 409  # the final has started
+    assert c.delete(f"/v2/games/{g['id']}", headers=h).status_code == 409
     assert save(c, h, f, pts(0, 21), done=True).status_code == 200
     assert c.put(f"/v2/cups/{cup['id']}", json={"n": "Renamed", "format": "league", "teams": cup["teams"]}, headers=h).status_code == 409
     assert c.put(f"/v2/cups/{cup['id']}", json={"n": "Renamed", "format": "knockout", "teams": cup["teams"]}, headers=h).json()["cup"]["n"] == "Renamed"
@@ -206,3 +209,92 @@ def test_odd_text(c):
 
 def test_login_limit_ignores_spaces(c):
     assert [c.post("/v2/login", json={"username": " " * i + "nobody.here", "password": "x"}).status_code for i in range(11)][-1] == 429
+
+
+def counted(c):
+    d = c.get(f"/v2/all?rev={c.get('/v2/me').json()['rev']}").json()
+    return {g["id"] for g in d["games"] if not g["ask"] and not g["no"]}
+
+
+def test_both_owners_agree(c):
+    (me, h), (pal, ph), (_, xh) = person(c), person(c), person(c); a, b = team(c, h, "Mine"), team(c, ph, "Theirs")
+    g = game(c, h, a, b); assert g["ask"] == [pal["id"]]
+    say = lambda hh, yes: c.post(f"/v2/games/{g['id']}/answer", json={"yes": yes}, headers=hh)
+    asked = lambda: [x["id"] for x in c.get("/v2/me", headers=ph).json()["games"]]
+    assert asked() == [g["id"]] and save(c, h, g, pts(0, 21), done=True).json()["ask"] == [pal["id"]]
+    assert g["id"] not in counted(c) and g["id"] in {x["id"] for x in c.get("/v2/me", headers=h).json()["games"]}
+    assert say(h, True).status_code == 403 and say(xh, True).status_code == 403 and say({}, True).status_code == 401
+    assert say(ph, True).json()["game"]["ask"] == [] and g["id"] in counted(c) and asked() == []
+    assert say(ph, False).status_code == 200 and g["id"] not in counted(c) and asked() == [g["id"]]
+    assert say(ph, True).status_code == 200 and g["id"] in counted(c)
+    third = game(c, xh, a, b); assert sorted(third["ask"]) == sorted([me["id"], pal["id"]])
+    assert game(c, h, a, team(c, h, "Mine too"))["ask"] == []
+
+
+def test_a_tournament_asks_once(c):
+    (_, h), (pal, ph) = person(c), person(c); T = [team(c, h, "O1"), team(c, ph, "O2"), team(c, ph, "O3")]
+    cup = c.post("/v2/cups", json={"n": "Open", "format": "league", "teams": [t["id"] for t in T]}, headers=h).json()["cup"]
+    assert cup["ask"] == [pal["id"]]; at = {t["id"]: t for t in T}
+    start = lambda i: game(c, h, at[cup["fix"][i]["a"]], at[cup["fix"][i]["b"]], cup=cup["id"], fix=i)
+    say = lambda hh, yes: c.post(f"/v2/cups/{cup['id']}/answer", json={"yes": yes}, headers=hh)
+    g = start(0); assert g["ask"] == [pal["id"]]; save(c, h, g, pts(0, 21), done=True)
+    assert say(h, True).status_code == 403 and say(ph, True).json()["cup"]["ask"] == [] and g["id"] in counted(c)
+    assert start(1)["ask"] == []; assert say(ph, False).json()["cup"]["no"] == [pal["id"]] and g["id"] not in counted(c)
+    assert start(2)["no"] == [pal["id"]]
+
+
+@pytest.fixture()
+def post(monkeypatch):
+    sent = []; monkeypatch.setenv("GMAIL_USER", "site@example.com"); monkeypatch.setenv("GMAIL_APP_PASSWORD", "ab cd")
+
+    class Fake:
+        def __init__(self, *a, **k): assert a == ("smtp.gmail.com", 465)
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def login(self, u, p): assert (u, p) == ("site@example.com", "abcd")
+        def send_message(self, m): sent.append(m)
+
+    monkeypatch.setattr(arena.smtplib, "SMTP_SSL", Fake); return sent
+
+
+def test_forgot_password(c, post):
+    me, h = person(c); to = uuid.uuid4().hex[:10] + "@example.com"; login = lambda p: c.post("/v2/login", json={"username": me["username"], "password": p}).status_code
+    assert c.put("/v2/me", json={"name": "N", "email": to}, headers=h).status_code == 403  # a borrowed phone can't move the account
+    assert c.put("/v2/me", json={"name": "N", "email": "a@b.c\nBcc: x@y.z", "current": "long enough"}, headers=h).status_code == 422
+    r = c.put("/v2/me", json={"name": "N", "email": to, "current": "long enough"}, headers=h).json(); assert r["sent"] and post[-1]["To"] == to
+    forgot = lambda u: c.post("/v2/forgot", json={"username": u}); n = len(post)
+    assert forgot("nobody-at-all").json() == forgot(me["username"]).json() and len(post) == n + 1
+    k = post[-1]["Subject"].split()[0]; reset = lambda k, p="brand new one": c.post("/v2/reset", json={"username": me["username"], "code": k, "password": p})
+    assert reset("WRONGONE").status_code == 403 and login("long enough") == 200
+    r = reset(k.lower()); assert r.status_code == 200 and login("brand new one") == 200 and login("long enough") == 401
+    assert reset(k, "once more please").status_code == 403  # a code works once
+    assert c.get("/v2/me", headers=h).json()["me"] is None and c.get("/v2/me", headers={"Authorization": "Bearer " + r.json()["token"]}).json()["me"]["email"] == to
+    assert to not in c.get("/v2/all").text + c.get("/v2/live").text
+    with arena.DB() as db: db.run("UPDATE gs_codes SET until=0")
+    forgot(me["username"]); k = post[-1]["Subject"].split()[0]
+    with arena.DB() as db: db.run("UPDATE gs_codes SET until=1")
+    assert reset(k).status_code == 403
+
+
+def test_no_mail(c, monkeypatch):
+    monkeypatch.delenv("GMAIL_USER", raising=False)
+    assert c.get("/v2/me").json()["mail"] is False and c.post("/v2/forgot", json={"username": "x"}).status_code == 503
+
+
+def test_delete_account(c):
+    (me, h), (pal, ph) = person(c, "Zed Leaving"), person(c); mine, two, theirs = team(c, h, "Zs", me["id"]), team(c, h, "Zs two"), team(c, ph, "Stay", me["id"])
+    own, both, half = game(c, h, mine, two), game(c, h, mine, theirs), game(c, h, mine, theirs)
+    for g in (own, both): save(c, h, g, pts(0, 21), done=True)
+    c.post(f"/v2/games/{both['id']}/answer", json={"yes": True}, headers=ph)
+    asks = game(c, ph, theirs, mine); save(c, ph, asks, pts(0, 21), done=True)
+    cup = c.post("/v2/cups", json={"n": "Pal cup", "format": "knockout", "teams": [mine["id"], theirs["id"]]}, headers=ph).json()["cup"]
+    old = c.post("/v2/cups", json={"n": "Z cup", "format": "knockout", "teams": [mine["id"], two["id"]]}, headers=h).json()["cup"]
+    bye = lambda p: c.request("DELETE", "/v2/me", json={"password": p}, headers=h).status_code
+    assert bye("wrong") == 403 and bye("long enough") == 200 and c.get("/v2/me", headers=h).json()["me"] is None
+    d = everything(c, ph); G = {g["id"]: g for g in d["games"]}; T = {t["id"] for t in d["teams"]}
+    assert both["id"] in counted(c) and not {own["id"], half["id"]} & set(G) and not counted(c) & {asks["id"]}
+    assert mine["id"] in T and two["id"] not in T and old["id"] not in {x["id"] for x in d["cups"]}  # still in a friend's tournament
+    assert "Zed Leaving" not in json.dumps(d) and me["id"] not in json.dumps([G[both["id"]], d["teams"]])
+    g = game(c, ph, mine, theirs, cup=cup["id"], fix=0); assert g["own"] == []
+    with arena.DB() as db: assert not db.one("SELECT 1 FROM gs_games WHERE data LIKE %s", "%Zed Leaving%")
+    assert c.post("/v2/login", json={"username": me["username"], "password": "long enough"}).status_code == 401

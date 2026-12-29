@@ -10,9 +10,11 @@ import hashlib
 import json
 import os
 import secrets
+import smtplib
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
 
 import bcrypt
@@ -42,7 +44,16 @@ CREATE TABLE IF NOT EXISTS gs_tries (k TEXT NOT NULL, at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS gs_tries_k ON gs_tries (k, at);
 CREATE TABLE IF NOT EXISTS gs_keys (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 INSERT INTO gs_keys VALUES ('rev', '1') ON CONFLICT DO NOTHING;
+ALTER TABLE gs_users ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE gs_games ADD COLUMN IF NOT EXISTS own TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE gs_games ADD COLUMN IF NOT EXISTS ask TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE gs_games ADD COLUMN IF NOT EXISTS nay TEXT[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS gs_games_own ON gs_games USING gin (own);
+CREATE TABLE IF NOT EXISTS gs_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL, until BIGINT NOT NULL);
 """
+# A game counts in records and stats once the owners of both teams agree. own = owners other than the person who
+# scores it, ask = those who haven't answered yet, nay = those who said no. A tournament asks once for all its games.
+GONE = "gone"  # stands for the owner of something whose account was deleted
 KINDS = {"fg", "ft", "reb", "ast", "pf", "tf", "uf", "to"}
 NEWEST = 500  # finished games sent to the site; tournament games are always sent
 now_ms = lambda: int(time.time() * 1000)
@@ -134,7 +145,11 @@ def check_events(raw: List[dict], g: dict) -> List[dict]:
 
 
 # ---------------------------------------------------------------- what the site sends
+MAIL = r"^$|^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
+
+
 class SignUp(BaseModel):
+    email: str = Field(default="", max_length=200, pattern=MAIL)
     name: str = Field(min_length=1, max_length=30)
     username: str = Field(min_length=3, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
     password: str = Field(min_length=8, max_length=64)
@@ -145,7 +160,26 @@ class LogIn(BaseModel):
     password: str = Field(max_length=200)
 
 
+class ForgotIn(BaseModel):
+    username: str = Field(max_length=100)
+
+
+class ResetIn(BaseModel):
+    username: str = Field(max_length=100)
+    code: str = Field(max_length=20)
+    password: str = Field(min_length=8, max_length=64)
+
+
+class ByeIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class AnswerIn(BaseModel):
+    yes: bool
+
+
 class MeIn(BaseModel):
+    email: Optional[str] = Field(default=None, max_length=200, pattern=MAIL)  # None: stays as it is
     name: str = Field(min_length=1, max_length=30)
     password: Optional[str] = Field(default=None, min_length=8, max_length=64)
     current: Optional[str] = Field(default=None, max_length=200)
@@ -273,6 +307,23 @@ class DB:
         return int(self.one("SELECT v FROM gs_keys WHERE k='rev'")["v"])
 
 
+def can_mail() -> bool:
+    return bool(os.getenv("GMAIL_USER") and os.getenv("GMAIL_APP_PASSWORD"))
+
+
+def mail(to: str, subject: str, text: str) -> None:
+    """Sent through a Gmail account, because the site has no web address of its own to send from."""
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = f"GameScorer <{os.environ['GMAIL_USER'].strip()}>", to, subject
+    m.set_content(text)
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
+            s.login(os.environ["GMAIL_USER"].strip(), os.environ["GMAIL_APP_PASSWORD"].replace(" ", "")); s.send_message(m)
+    except (OSError, smtplib.SMTPException) as e:
+        print("mail failed:", type(e).__name__, flush=True)  # for Vercel's log, without the address
+        raise HTTPException(502, "The email couldn't be sent. Try again in a few minutes.")
+
+
 def hashed(p: str) -> str:
     return bcrypt.hashpw(p.encode()[:72], bcrypt.gensalt(11)).decode()
 
@@ -323,7 +374,12 @@ def build() -> APIRouter:
             raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
 
     who = lambda r: (r.headers.get("x-forwarded-for") or (r.client.host if r.client else "")).split(",")[0].strip()
-    person = lambda u: {"id": u["id"], "name": u["name"], "username": u["username"]}
+    person = lambda u: {"id": u["id"], "name": u["name"], "username": u["username"], "email": u["email"] or ""}
+
+    def welcome(to, name):
+        """a wrong address shows at once this way, and not on the day the password is forgotten"""
+        slow_down("mail to " + to.lower(), 5, 86400); slow_down("mail", 300, 86400)
+        mail(to, "Your email for GameScorer", f"Hi {name},\n\nThis address is now set on your GameScorer account. If you forget your password, the code to set a new one comes here.\n\nIf you didn't do this, you can ignore this email.\n")
 
     @api.post("/signup")
     def signup(b: SignUp, r: Request):
@@ -335,13 +391,18 @@ def build() -> APIRouter:
         with DB() as db:
             for _ in range(5):
                 uid = "USR" + secrets.token_hex(4)
-                if db.run("INSERT INTO gs_users VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", uid, b.username, name, h, now_ms()):
+                if db.run("INSERT INTO gs_users (id, username, name, hash, made, email) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", uid, b.username, name, h, now_ms(), b.email or None):
                     break
                 if db.one("SELECT 1 FROM gs_users WHERE lower(username)=lower(%s)", b.username):
                     raise HTTPException(409, "This username is taken. Try another one.")
             else:
                 raise HTTPException(500, "Something went wrong. Try again.")
-        return {"token": token(uid, h), "me": {"id": uid, "name": name, "username": b.username}}
+        if b.email and can_mail():
+            try:
+                welcome(b.email, name)
+            except HTTPException:
+                pass  # the account is there either way
+        return {"token": token(uid, h), "me": {"id": uid, "name": name, "username": b.username, "email": b.email}}
 
     @api.post("/login")
     def login(b: LogIn, r: Request):
@@ -353,9 +414,70 @@ def build() -> APIRouter:
             raise HTTPException(401, "That username and password don't match.")
         return {"token": token(u["id"], u["hash"]), "me": person(u)}
 
+    @api.post("/forgot")
+    def forgot(b: ForgotIn, r: Request):
+        if not can_mail():
+            raise HTTPException(503, "Resetting a password by email isn't set up yet.")
+        name = b.username.strip()
+        slow_down("forgot " + who(r), 20, 3600); slow_down("forgot " + name.lower(), 4, 3600)
+        with DB() as db:
+            u = db.one("SELECT * FROM gs_users WHERE lower(username)=lower(%s)", name)
+            c = code(8)
+            if u and u["email"]:
+                db.run("INSERT INTO gs_codes VALUES (%s,%s,%s) ON CONFLICT (uid) DO UPDATE SET code=EXCLUDED.code, until=EXCLUDED.until", u["id"], stamp(u["id"] + c), now_ms() + 1800_000)
+        if u and u["email"]:
+            slow_down("mail", 300, 86400)
+            mail(u["email"], f"{c} is your GameScorer code", f"Hi {u['name']},\n\nYour code to set a new password for {u['username']}:\n\n{c}\n\nIt works for 30 minutes. If you didn't ask for it, ignore this email and your password stays the same.\n")
+        return {"ok": True}  # the same answer whether or not there is such an account
+
+    @api.post("/reset")
+    def reset(b: ResetIn, r: Request):
+        name = b.username.strip()
+        slow_down("reset " + who(r), 30, 3600); slow_down("reset " + name.lower(), 10, 1800)
+        h = hashed(b.password)
+        with DB() as db:
+            u = db.one("SELECT * FROM gs_users WHERE lower(username)=lower(%s) FOR UPDATE", name)
+            if not u or not db.run("DELETE FROM gs_codes WHERE uid=%s AND code=%s AND until>%s", u["id"], stamp(u["id"] + b.code.strip().upper()), now_ms()):
+                raise HTTPException(403, "That code isn't right, or it is too old. Ask for a new one.")
+            db.run("UPDATE gs_users SET hash=%s WHERE id=%s", h, u["id"])
+        return {"token": token(u["id"], h), "me": person(u)}
+
+    @api.delete("/me")
+    def drop_me(b: ByeIn, uid: str = Depends(need)):
+        """The account and all that belongs to it alone. Games against other people's teams stay for them, without names."""
+        slow_down("pw " + uid, 10, 300)
+        with DB() as db:
+            u = db.one("SELECT * FROM gs_users WHERE id=%s FOR UPDATE", uid)
+            if not u or not fits(b.password, u["hash"]):
+                raise HTTPException(403, "Your password isn't right.")
+            cups = [cup_out(r) for r in db.all("SELECT * FROM gs_cups WHERE gone=0 ORDER BY id FOR UPDATE")]
+            db.run("UPDATE gs_games SET cup=NULL WHERE cup IN (SELECT id FROM gs_cups WHERE owner=%s)", uid)
+            db.run("DELETE FROM gs_cups WHERE owner=%s", uid)
+            others = [c for c in cups if c["owner"] != uid]
+            for c in others:
+                if uid in c.get("own", []):
+                    answered(c, uid, uid in c["yes"]); c["own"].remove(uid); keep(db, c)
+            # a team that plays in someone else's tournament can still finish it
+            needed = [t for c in others for t in c["teams"]]
+            db.run("DELETE FROM gs_teams WHERE owner=%s AND NOT id = ANY(%s)", uid, needed)
+            db.run("UPDATE gs_teams SET owner=%s WHERE owner=%s", GONE, uid)
+            db.run("DELETE FROM gs_games WHERE owner=%s AND (gone=1 OR done=0 OR (own='{}' AND cup IS NULL))", uid)
+            for table in ("gs_teams", "gs_games"):
+                for r in db.all(f"SELECT id, data FROM {table} WHERE position(%s in data) > 0 FOR UPDATE", uid):
+                    d = json.loads(r["data"])
+                    for m in [m for t in ([d] if table == "gs_teams" else [d["a"], d["b"]]) for m in t["men"] if m.get("uid") == uid]:
+                        m.update(name="Former player", uid=None)
+                    db.run(f"UPDATE {table} SET data=%s WHERE id=%s", json.dumps(d), r["id"])
+            db.run("UPDATE gs_games SET owner=%s WHERE owner=%s", GONE, uid)
+            db.run("UPDATE gs_games SET nay=array_append(array_remove(nay,%s),%s), ask=array_remove(ask,%s) WHERE %s = ANY(ask) OR %s = ANY(nay)", uid, GONE, uid, uid, uid)
+            db.run("UPDATE gs_games SET own=array_remove(own,%s) WHERE %s = ANY(own)", uid, uid)
+            db.run("DELETE FROM gs_codes WHERE uid=%s", uid)
+            db.run("DELETE FROM gs_users WHERE id=%s", uid); db.news()
+        return {"ok": True}
+
     @api.put("/me")
     def change_me(b: MeIn, r: Request, uid: str = Depends(need)):
-        if b.password:
+        if b.current:
             slow_down("pw " + uid, 10, 300)
         with DB() as db:
             u = db.one("SELECT * FROM gs_users WHERE id=%s", uid)
@@ -363,13 +485,23 @@ def build() -> APIRouter:
                 raise HTTPException(401, "Log in again to do this.")
             if not b.name.strip():
                 raise HTTPException(422, "Enter your name.")
+            new = b.email is not None and b.email != (u["email"] or "")
+            if (b.password or new) and (not b.current or not fits(b.current, u["hash"])):
+                raise HTTPException(403, "Your current password isn't right.")
+            if new:
+                db.run("UPDATE gs_users SET email=%s WHERE id=%s", b.email or None, uid)
+                db.run("DELETE FROM gs_codes WHERE uid=%s", uid); u["email"] = b.email
             if b.password:
-                if not b.current or not fits(b.current, u["hash"]):
-                    raise HTTPException(403, "Your current password isn't right.")
                 u["hash"] = hashed(b.password)
                 db.run("UPDATE gs_users SET hash=%s WHERE id=%s", u["hash"], uid)
             db.run("UPDATE gs_users SET name=%s WHERE id=%s", b.name.strip(), uid); db.news()
-        return {"token": token(uid, u["hash"]), "me": {"id": uid, "name": b.name.strip(), "username": u["username"]}}
+        sent = None
+        if new and b.email and can_mail():
+            try:
+                welcome(b.email, b.name.strip()); sent = True
+            except HTTPException:
+                sent = False
+        return {"token": token(uid, u["hash"]), "me": {**person(u), "name": b.name.strip()}, "sent": sent}
 
     # ------------------------------------------------------------ reading
     def names(db, teams):
@@ -385,10 +517,18 @@ def build() -> APIRouter:
         return {**json.loads(r["data"]), "id": r["id"], "owner": r["owner"]}
 
     def game_out(r):
-        return {**json.loads(r["data"]), "id": r["id"], "owner": r["owner"], "cup": r["cup"], "done": bool(r["done"]), "ver": r["ver"], "saved": r["saved"], "ended": r["ended"]}
+        return {**json.loads(r["data"]), "id": r["id"], "owner": r["owner"], "cup": r["cup"], "done": bool(r["done"]), "ver": r["ver"], "saved": r["saved"], "ended": r["ended"], "own": r["own"], "ask": r["ask"], "no": r["nay"]}
 
     def cup_out(r):
-        return {**json.loads(r["data"]), "id": r["id"], "owner": r["owner"]}
+        return {"own": [], "ask": [], "yes": [], "no": [], **json.loads(r["data"]), "id": r["id"], "owner": r["owner"]}
+
+    def owners(db, ids, uid):
+        return sorted({r["owner"] for r in db.all("SELECT owner FROM gs_teams WHERE id = ANY(%s)", list(ids))} - {uid, GONE})
+
+    def answered(x, uid, yes):
+        for k in ("ask", "yes", "no"):
+            x[k] = [o for o in x[k] if o != uid]
+        x["yes" if yes else "no"].append(uid)
 
     def get(db, table, id, uid=None, lock=False):
         r = db.one(f"SELECT * FROM {table} WHERE id=%s AND gone=0" + (" FOR UPDATE" if lock else ""), id)
@@ -402,12 +542,13 @@ def build() -> APIRouter:
 
     @api.get("/me")
     def my_side(res: Response, uid: Optional[str] = Depends(maybe)):
-        """who is asking, their unfinished games, and which version of everything else is the newest"""
+        """who is asking, their games that aren't finished or don't count yet, what waits for their answer, and which version of everything else is the newest"""
         res.headers["Cache-Control"] = FRESH
         with DB() as db:
             me = db.one("SELECT * FROM gs_users WHERE id=%s", uid) if uid else None
-            mine = db.all("SELECT * FROM gs_games WHERE owner=%s AND done=0 AND gone=0", uid) if me else []
-            return {"now": now_ms(), "rev": db.rev(), "me": person(me) if me else None, "games": [game_out(r) for r in mine]}
+            mine = db.all("""SELECT * FROM gs_games WHERE gone=0 AND ((owner=%s AND (done=0 OR ask<>'{}' OR nay<>'{}'))
+                OR (own @> ARRAY[%s] AND (%s = ANY(ask) OR %s = ANY(nay)))) ORDER BY saved DESC LIMIT 300""", uid, uid, uid, uid) if me else []
+            return {"now": now_ms(), "rev": db.rev(), "mail": can_mail(), "me": person(me) if me else None, "games": [game_out(r) for r in mine]}
 
     @api.get("/all")
     def everything(res: Response, rev: int = 0):
@@ -416,7 +557,7 @@ def build() -> APIRouter:
             now = db.rev()  # read first: what follows can only be newer than this number says
             teams = [team_out(r) for r in db.all("SELECT * FROM gs_teams WHERE gone=0 ORDER BY made DESC")]
             names(db, teams)
-            games = {r["id"]: r for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 ORDER BY ended DESC LIMIT %s", NEWEST)}
+            games = {r["id"]: r for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 AND ask='{}' AND nay='{}' ORDER BY ended DESC LIMIT %s", NEWEST)}
             games.update((r["id"], r) for r in db.all("SELECT * FROM gs_games WHERE gone=0 AND done=1 AND cup IS NOT NULL"))
             cups = [cup_out(r) for r in db.all("SELECT * FROM gs_cups WHERE gone=0 ORDER BY made DESC")]
         out = []
@@ -515,16 +656,19 @@ def build() -> APIRouter:
             names(db, two)
             for t in two:
                 t.pop("owner")
+            own = owners(db, (b.a, b.b), uid)
+            said = cup or {"yes": [], "no": []}  # who agreed to the tournament isn't asked again
+            nay = [o for o in own if o in said["no"]]; ask = [o for o in own if o not in said["yes"] and o not in nay]
             id, t = code(), now_ms()
             d = {"a": two[0], "b": two[1], "ev": [], "end": 0, "full": b.full, "shotOn": b.shotOn, "toOn": b.toOn, "T": 0, "on": False, "ot": False, "base": 0, "to": [0, 0]}
-            db.run("INSERT INTO gs_games (id, owner, cup, saved, data) VALUES (%s,%s,%s,%s,%s)", id, uid, b.cup, t, json.dumps(d))
+            db.run("INSERT INTO gs_games (id, owner, cup, saved, data, own, ask, nay) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", id, uid, b.cup, t, json.dumps(d), own, ask, nay)
             if cup:
                 cup["fix"][b.fix]["gid"] = id
                 keep(db, cup)
-        return {"now": t, "game": {**d, "id": id, "owner": uid, "cup": b.cup, "done": False, "ver": 1, "saved": t, "ended": None}, "cup": cup}
+        return {"now": t, "game": {**d, "id": id, "owner": uid, "cup": b.cup, "done": False, "ver": 1, "saved": t, "ended": None, "own": own, "ask": ask, "no": nay}, "cup": cup}
 
     def keep(db, cup):
-        db.run("UPDATE gs_cups SET data=%s WHERE id=%s", json.dumps({k: cup[k] for k in ("n", "format", "teams", "fix")}), cup["id"]); db.news()
+        db.run("UPDATE gs_cups SET data=%s WHERE id=%s", json.dumps({k: cup[k] for k in ("n", "format", "teams", "fix", "own", "ask", "yes", "no")}), cup["id"]); db.news()
 
     def advance(db, cup):
         wins = {}
@@ -566,8 +710,18 @@ def build() -> APIRouter:
                 advance(db, cup)
             elif b.done or r["done"]:
                 db.news()
-            out = {**g, "id": id, "owner": uid, "cup": r["cup"], "done": b.done, "ver": r["ver"] + 1, "saved": t, "ended": ended}
-        return {"now": t, "ver": out["ver"], "ended": ended, "cup": cup}
+        return {"now": t, "ver": r["ver"] + 1, "ended": ended, "cup": cup, "own": r["own"], "ask": r["ask"], "no": r["nay"]}
+
+    @api.post("/games/{id}/answer")
+    def answer_game(id: str, b: AnswerIn, uid: str = Depends(need)):
+        """the owner of a team says whether a game counts for it; they can change their mind at any time"""
+        with DB() as db:
+            r = get(db, "gs_games", id, lock=True)
+            if uid not in r["own"]:
+                raise HTTPException(403, "Only the owner of a team in this game can say that.")
+            r["ask"] = [o for o in r["ask"] if o != uid]; r["nay"] = [o for o in r["nay"] if o != uid] + ([] if b.yes else [uid])
+            db.run("UPDATE gs_games SET ask=%s, nay=%s WHERE id=%s", r["ask"], r["nay"], id); db.news()
+        return {"game": game_out(r)}
 
     @api.delete("/games/{id}")
     def drop_game(id: str, uid: str = Depends(need)):
@@ -577,14 +731,16 @@ def build() -> APIRouter:
                 c = db.one("SELECT * FROM gs_cups WHERE id=%s AND gone=0 FOR UPDATE", first["cup"])
                 cup = cup_out(c) if c else None
             r = get(db, "gs_games", id, uid, True)
-            if r["done"]:
-                raise HTTPException(409, "Finished games stay.")
+            if r["done"] and cup and onward(cup, id):
+                raise HTTPException(409, "The next round has already started, so this game stays.")
             db.run("UPDATE gs_games SET gone=1, saved=%s WHERE id=%s", now_ms(), id)
             if cup:
                 for f in cup["fix"]:
                     if f["gid"] == id:
                         f["gid"] = None
-                keep(db, cup)
+                advance(db, cup)
+            elif r["done"]:
+                db.news()
         return {"cup": cup}
 
     # ------------------------------------------------------------ tournaments
@@ -602,6 +758,7 @@ def build() -> APIRouter:
         with DB() as db:
             cup_teams(db, b.teams)
             c = {"n": b.n.strip(), "format": b.format, "teams": b.teams, "fix": draw(b.format, b.teams), "id": "C" + code(7), "owner": uid}
+            c["own"] = owners(db, b.teams, uid); c.update(ask=list(c["own"]), yes=[], no=[])
             settle(c, {})
             db.run("INSERT INTO gs_cups (id, owner, data, made) VALUES (%s,%s,'{}',%s)", c["id"], uid, now_ms())
             keep(db, c)
@@ -617,7 +774,20 @@ def build() -> APIRouter:
                 if any(f["gid"] for f in c["fix"]):
                     raise HTTPException(409, "Games have started, so the teams and the format stay as they are.")
                 cup_teams(db, b.teams)
-                c.update(format=b.format, teams=b.teams, fix=draw(b.format, b.teams)); settle(c, {})
+                c.update(format=b.format, teams=b.teams, fix=draw(b.format, b.teams), own=owners(db, b.teams, uid)); settle(c, {})
+                c["ask"] = [o for o in c["own"] if o not in c["yes"] and o not in c["no"]]
+            keep(db, c)
+        return {"cup": c}
+
+    @api.post("/cups/{id}/answer")
+    def answer_cup(id: str, b: AnswerIn, uid: str = Depends(need)):
+        """one answer for every game of the tournament, played or still to come"""
+        with DB() as db:
+            c = cup_out(get(db, "gs_cups", id, lock=True))
+            if uid not in c["own"]:
+                raise HTTPException(403, "Only the owner of a team in this tournament can say that.")
+            answered(c, uid, b.yes)
+            db.run("UPDATE gs_games SET ask=array_remove(ask,%s), nay=array_remove(nay,%s) || %s::text[] WHERE cup=%s AND %s = ANY(own)", uid, uid, [] if b.yes else [uid], id, uid)
             keep(db, c)
         return {"cup": c}
 

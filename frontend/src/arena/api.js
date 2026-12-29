@@ -25,7 +25,7 @@ async function pull() {
   try {
     const [m, l] = await Promise.all([call('GET', '/me'), call('GET', '/live', null, { plain: true })]); if (!base || base.rev !== m.rev) base = await call('GET', '/all?rev=' + m.rev, null, { plain: true });
     if (key !== mine || edits !== was) { timer = setTimeout(refresh, 0); return } if (key && !m.me) { logout(); on.out() }
-    const G = new Map(); for (const g of [...base.games, ...l.games, ...m.games]) { const o = G.get(g.id); if (!o || g.ver >= o.ver) G.set(g.id, g) } const d = { now: m.now, me: m.me, teams: base.teams, games: [...G.values()], cups: base.cups }, text = JSON.stringify(d);
+    const G = new Map(); for (const g of [...base.games, ...l.games, ...m.games]) { const o = G.get(g.id); if (!o || g.ver >= o.ver) G.set(g.id, g) } const d = { now: m.now, me: m.me, mail: m.mail, teams: base.teams, games: [...G.values()], cups: base.cups }, text = JSON.stringify(d);
     tries = 0; D.load(d, id => out.has(id) || on.busy(id)); d.games.forEach(g => { if (!out.has(g.id) && on.busy(g.id)) other(g) }); restore(); disk.set('gs-all', text);
   } catch (e) { if (D.store.state !== 'ok') D.store.state = 'off'; timer = setTimeout(refresh, Math.min(30e3, 2e3 * 1.6 ** tries++)) } on.change();
 }
@@ -40,7 +40,7 @@ export function save(g, wait = 250) { if (g.demo) return; let o = out.get(g.id);
 async function send(o, sid) {
   const { g } = o, b = pack(g); if (o.sid) b.sid = o.sid; if (o.seq) { b.seq = o.seq; o.seq = 0 } o.busy = true; o.dirty = false;
   try {
-    const d = await call('PUT', '/games/' + g.id, b); o.busy = false; o.sid = null; o.n = 0; g.ver = d.ver; g.saved = d.now; D.store.skew = d.now - Date.now(); if (g.done) g.ended = d.ended;
+    const d = await call('PUT', '/games/' + g.id, b); o.busy = false; o.sid = null; o.n = 0; g.ver = d.ver; g.saved = d.now; if (d.own) { g.own = d.own; g.ask = d.ask; g.no = d.no } D.store.skew = d.now - Date.now(); if (g.done) g.ended = d.ended;
     if (o.dirty) { disk.set('gs-game-' + g.id, JSON.stringify(pack(g))); o.t = setTimeout(() => send(o), 60) } else { out.delete(g.id); disk.set('gs-game-' + g.id, null) } D.place(g); if (d.cup) D.putCup(d.cup); else D.link(); on.sync(true); if (b.done) on.change();
   } catch (e) {
     o.busy = false; if ([403, 404, 409, 422].includes(e.status)) { out.delete(g.id); disk.set('gs-game-' + g.id, null); try { const d = await call('GET', '/games/' + g.id); D.place(Object.assign(g, d.game)) } catch (x) { if (x.status === 404) D.drop(g.id) } D.link(); on.taken(g, e.message); return }

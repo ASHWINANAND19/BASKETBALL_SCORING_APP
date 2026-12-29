@@ -10,7 +10,7 @@ GameScorer: score 3x3 basketball games (first to 21), watch them live, and keep 
 - Server (Python 3.12): `cd frontend && pip install -r requirements.txt uvicorn && DATABASE_URL=postgresql://... uvicorn index:app --app-dir api --port 10000`. It creates its own tables.
 - Website: `cd frontend && npm install && npm start` (port 3000, sends `/v2` to port 10000).
 - Tests: `cd frontend && pip install pytest httpx && DATABASE_URL=postgresql://...@127.0.0.1/... python -m pytest tests`. They only run against a local Postgres.
-- Vercel: project root `frontend`, settings in `vercel.json`. The only setting it needs is `DATABASE_URL` (connecting Neon in Vercel sets it). Optional: `JWT_SECRET` (32+ characters); without it one is made and kept in the database.
+- Vercel: project root `frontend`, settings in `vercel.json`. The only setting it needs is `DATABASE_URL` (connecting Neon in Vercel sets it). Optional: `JWT_SECRET` (32+ characters); without it one is made and kept in the database. `GMAIL_USER` and `GMAIL_APP_PASSWORD` turn on email (forgot password); without them everything about email stays hidden.
 
 ## Layout
 - `frontend/api/index.py`: the whole server, under `/v2` (accounts, teams, games, tournaments, live). Every `.py` in `api/` becomes a function of its own on Vercel, so keep tests and helpers elsewhere.
@@ -24,6 +24,9 @@ GameScorer: score 3x3 basketball games (first to 21), watch them live, and keep 
 - Saves also carry `seq`, which only goes up: the server ignores a save that arrives after a newer one from the same device. A login token holds a stamp of the password, so a new password ends all other logins.
 - Text from people goes into pages as HTML strings: always through `esc()`. `vercel.json` also sends a Content-Security-Policy, so a new outside script, picture or address must be added there.
 - The site gets the newest 500 finished games plus all tournament games, and counts stats from those only.
+- A game counts in records and stats once the owners of both teams agree: `own` = owners other than the scorer, `ask` = still to answer, `no` (`nay` in the table) = said no. A tournament asks once for all its games. Tournament tables and brackets use every finished game, agreed or not; everything else goes through `D.list()`, and tournaments through `D.seen()`.
+- The owner `gone` stands for a deleted account.
+- Emails and email addresses are private: only `person()`, sent to the account itself, may hold one.
 - Server copies share no memory: login limits, the login secret and `rev` live in the database.
 - `rev` counts changes to teams, finished games, tournaments and names. Every write that touches those must call `db.news()` last, or viewers keep an old copy (`/v2/all?rev=N` is kept by Vercel for a day).
 - `/v2/all` and `/v2/live` are the same for everyone and cached: never put anything about the asker in them. That is what `/v2/me` is for.

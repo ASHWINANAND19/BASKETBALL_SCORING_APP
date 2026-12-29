@@ -47,7 +47,7 @@ const find = id => id === 'practice' ? ctx.practice : D.find(id);
 export const none = (t, x = '') => `<div class="card pad none${D.store.state === 'wait' ? ' wait' : ''}"><p>${D.store.state === 'ok' ? t : D.store.state === 'wait' ? 'Getting the scores' : 'We can\'t reach the server right now. Trying again.'}</p>${D.store.state === 'ok' ? x : ''}</div>`;
 
 /* ---------- home ---------- */
-const avg = v => v.toFixed(1), lead = () => D.cups.find(c => c.format === 'league' && c.fix.some(f => f.game)) || D.cups[0];
+const avg = v => v.toFixed(1), lead = () => D.seen().find(c => c.format === 'league' && c.fix.some(f => f.game)) || D.seen()[0];
 pages.home = {
   html() {
     const col = ([k, n]) => { const l = D.leaders(k).slice(0, 5), f = l[0]; return !f ? '' : `<div class="card lead" style="--c:${f.t.c}"><h3>${n}</h3><button class="one" data-player="${f.t.id}/${f.m.k}">${jersey(f.t, f.m.no, 'big')}<div><span>${esc(f.m.name)}</span><small>${esc(f.t.n)}</small><b>${avg(f.v)}</b></div></button><ol start="2">${l.slice(1).map((x, i) => `<li><i>${i + 2}</i>${mark(x.t)}<button data-player="${x.t.id}/${x.m.k}">${esc(x.m.name)}</button><b>${avg(x.v)}</b></li>`).join('')}</ol></div>` };
@@ -87,10 +87,21 @@ pages.game = {
 };
 /* a basket on the live page: the team's colour sweeps across the scoreboard */
 function boom(g, i, p, t) { const h = $('.gh'), m = i ? g.b : g.a, e = g.ev.filter(e => e.p && e.s === i && e.t <= t).pop(), x = document.createElement('div'); x.className = 'boom' + (i ? ' b' : ''); x.style.cssText = `--c:${m.c};--k:${m.ink}`; x.innerHTML = `<b>+${p}</b><span>${esc(e && e.w != null ? m.men[e.w].name : m.n)}</span>`; h.append(x); setTimeout(() => x.remove(), 2600) }
+/* does it count? what the owners of the teams have said about a game or a tournament, and the buttons to answer */
+export function agreed(x, title = '') {
+  const cup = !!x.fix, w = cup ? 'tournament' : 'game', ask = x.ask || [], no = x.no || [], T = cup ? x.teams.map(D.team).filter(Boolean) : [x.a, x.b], own = l => T.filter(t => l.includes(D.team(t.id)?.owner)).map(t => esc(t.n)).join(' and ') || 'the other team', my = own([me.id]), b = (k, n, c) => `<button class="${c}" data-answer="${k}" data-of="${x.id}">${n}</button>`;
+  const bar = (t, r = '', c = '') => `<div class="kept${c}"><span>${title}${t}</span><span class="row">${r}</span></div>`;
+  if (x.asks) return bar(cup ? `<b>${my}</b> is in this tournament. Should its games count in the team's record and stats?` : `Someone scored this game with <b>${my}</b>. Should it count in the team's record and stats?`, b(1, cup ? 'Count them' : 'Count it', 'btn grey') + b(0, 'Don\'t count', 'plain'));
+  if (x.part && no.includes(me.id)) return bar(`You said this ${w} doesn't count for ${my}.`, b(1, 'Count it after all', 'plain'), ' soft');
+  if (no.length) return bar(`${cup ? 'Some games here don\'t' : 'This game doesn\'t'} count in records and stats, because the owner of ${own(no)} said no.`, '', ' soft');
+  if (ask.length) return bar(`${cup ? 'Some games here don\'t' : 'This game doesn\'t'} count in records and stats yet. The owner of ${own(ask)} has to agree. They are asked when they log in.`, '', ' soft');
+  return x.part ? b(0, `Don't count this ${w} for ${my}`, 'plain') : '';
+}
+const answer = async b => { const id = b.dataset.of, yes = b.dataset.answer === '1', c = D.cups.find(x => x.id === id); b.disabled = true; try { const d = await api.call('POST', `/${c ? 'cups' : 'games'}/${id}/answer`, { yes }); if (d.cup) D.putCup(d.cup); else { D.place(d.game); D.link() } gk = ''; api.on.change(); if (core.view === 'cup') redraw(); toast(yes ? 'It counts now' : 'It doesn\'t count for your team'); api.refresh() } catch (e) { b.disabled = false; toast(e.message) } };
 const cupOf = g => g.cup && D.cups.find(c => c.id === g.cup);
 let gk = '', filt = { s: -1, w: -1 };
 function gameStep(fresh) {
-  const g = G(); if (!g || !$('.gh')) return; const t = 1e9, n = g.ev.length, st = g.live ? left(g) : g.done || g.demo ? 'Final' : left(g); const m = $('.gh .mid strong'); if (m.textContent !== st) m.textContent = st; const k = [g.id, n, g.live, g.done, D.score(g)].join(); if (k === gk) return; gk = k;
+  const g = G(); if (!g || !$('.gh')) return; const t = 1e9, n = g.ev.length, st = g.live ? left(g) : g.done || g.demo ? 'Final' : left(g); const m = $('.gh .mid strong'); if (m.textContent !== st) m.textContent = st; const k = [g.id, n, g.live, g.done, D.score(g), g.ask, '/', g.no, g.asks, g.part].join(); if (k === gk) return; gk = k;
   const s = D.score(g, t), f = D.fouls(g, t); $$('.gh .big').forEach((b, i) => { if (!fresh && b.dataset.v && s[i] > +b.dataset.v) boom(g, i, s[i] - b.dataset.v, t); num(b, s[i]); b.classList.toggle('lost', !g.live && s[i] < s[1 - i]) }); $('.gh .mid span').innerHTML = g.live ? `<i class="pulse"></i>${g.on || g.ot ? 'Live' : 'Clock stopped'}` : g.done || g.demo ? g.date || 'Today' : 'Not finished yet';
   $$('.gh [data-f]').forEach((p, i) => p.innerHTML = `Fouls <b>${f[i]}</b>${f[i] >= 7 ? '<em>Bonus</em>' : ''}`);
   const p = $('#panel'), y = $('.scroll', p) && $$('.scroll', p).map(x => x.scrollLeft), T = g.done || g.demo ? g.end : g.now(); p.classList.toggle('calm', !fresh);
@@ -99,7 +110,9 @@ function gameStep(fresh) {
   if (fresh) { reveal(p); ink($('.tabs'), $('.tabs [aria-selected=true]')) }
   if (y) $$('.scroll', p).forEach((x, i) => x.scrollLeft = y[i] || 0);
   p.insertAdjacentHTML('beforeend', `<div class="row"><button class="btn grey" data-share>Share this game</button>${cupOf(g) ? `<button class="btn grey" data-cup="${g.cup}">Back to ${esc(cupOf(g).n)}</button>` : ''}</div>`);
+  p.insertAdjacentHTML('afterbegin', agreed(g));
   if (g.demo || g.mine && g.done && D.now() - g.ended < 864e5) p.insertAdjacentHTML('beforeend', '<button class="plain" data-fixit>Last basket was wrong? Go back to the scorer</button>');
+  if (g.mine && g.done) p.insertAdjacentHTML('beforeend', '<button class="plain" data-erase>Delete this game</button>');
 }
 const filters = g => `<select id="fil" aria-label="Whose shots"><option value="-1,-1">Both teams</option>${[g.a, g.b].map((t, i) => `<option value="${i},-1"${filt.s === i && filt.w < 0 ? ' selected' : ''}>${esc(t.n)}</option>${t.men.map((m, j) => `<option value="${i},${j}"${filt.s === i && filt.w === j ? ' selected' : ''}>${m.no} ${esc(m.name)}</option>`).join('')}`).join('')}</select>`;
 document.addEventListener('change', e => { if (e.target.id === 'fil') { const [s, w] = e.target.value.split(',').map(Number); filt = { s, w }; gk = ''; gameStep() } });
@@ -193,12 +206,14 @@ export async function removeGame(x, then) { if (!x) return; try { const d = awai
 let tt = 0; export function toast(t, stay) { const d = $('#toast'); d.textContent = t; d.classList.toggle('on', !!t); clearTimeout(tt); if (t && !stay) tt = setTimeout(() => d.classList.remove('on'), 3600) }
 /* new game: pick two teams and a length. With cup and fix it is a tournament game, so the teams are set */
 export async function begin(o, b) { if (b) b.disabled = true; try { const d = await api.call('POST', '/games', o); const x = D.place(d.game); if (d.cup) D.putCup(d.cup); else D.link(); setup(x); return true } catch (e) { if (b) b.disabled = false; toast(e.message); if (e.status === 409) api.refresh() } }
+/* teams of other people: their owners are asked */
+export const foreign = ids => { const n = ids.map(D.team).filter(t => t && !t.mine && t.owner !== 'gone').map(t => t.n); return n.length ? `You can start right away. It counts in records and stats once the owner of ${n.join(' and ')} agrees.` : '' };
 export function newGame(pre = {}) {
   if (!me.in) { ctx.after = 'games'; return go('login') } if (D.store.state !== 'ok') return toast('Still getting your teams. Try again in a moment.');
   if (D.teams.length < 2) return pop(`<span><b>${D.teams.length ? 'One more team' : 'Teams first'}</b><small>A game needs two teams.</small></span>`, [['New team', () => go('new-team'), 'w2'], ['Try a practice game', () => go('score'), 'w2']]);
   const d = $('#sheet'), A = pre.a || D.teams[0].id, o = { a: A, b: pre.b || D.teams.find(t => t.id !== A).id, full: 600 }, many = D.teams.length > 8, pk = k => `<fieldset><legend>${k === 'a' ? 'Home team' : 'Away team'}</legend>${many ? `<input type="search" class="tf" placeholder="Find a team or a player" aria-label="Find the ${k === 'a' ? 'home' : 'away'} team">` : ''}<div class="pick${many ? ' many' : ''}" data-k="${k}">${D.teams.map(t => `<button type="button" data-t="${t.id}" data-q="${esc(words(t))}">${mark(t)}<span>${esc(t.n)}</span></button>`).join('')}</div></fieldset>`;
-  d.innerHTML = `<form class="in wide"><p><span><b>New game</b></span></p>${pk('a')}${pk('b')}<div class="two"><fieldset><legend>Length</legend><div class="seg">${[5, 7, 10, 12].map(m => `<button type="button" data-l="${m}">${m} min</button>`).join('')}</div><input type="number" name="len" min="1" max="60" inputmode="numeric" placeholder="Other, in minutes" aria-label="Another length, in minutes"></fieldset><label class="check"><input type="checkbox" name="sh" checked>12-second shot clock</label><label class="check"><input type="checkbox" name="to" checked>One time-out for each team</label></div><div class="row"><button class="btn red">Start scoring</button><button type="button" class="btn grey" data-x>Cancel</button><a class="plain" href="#new-team">New team</a></div></form>`;
-  const p = () => { $$('[data-t]', d).forEach(b => { const k = b.parentNode.dataset.k; b.setAttribute('aria-pressed', o[k] === b.dataset.t)}); $$('[data-l]', d).forEach(b => b.setAttribute('aria-pressed', o.full === b.dataset.l * 60)) };
+  d.innerHTML = `<form class="in wide"><p><span><b>New game</b></span></p>${pk('a')}${pk('b')}<div class="two"><fieldset><legend>Length</legend><div class="seg">${[5, 7, 10, 12].map(m => `<button type="button" data-l="${m}">${m} min</button>`).join('')}</div><input type="number" name="len" min="1" max="60" inputmode="numeric" placeholder="Other, in minutes" aria-label="Another length, in minutes"></fieldset><label class="check"><input type="checkbox" name="sh" checked>12-second shot clock</label><label class="check"><input type="checkbox" name="to" checked>One time-out for each team</label></div><p class="hint" id="own"></p><div class="row"><button class="btn red">Start scoring</button><button type="button" class="btn grey" data-x>Cancel</button><a class="plain" href="#new-team">New team</a></div></form>`;
+  const p = () => { $$('[data-t]', d).forEach(b => { const k = b.parentNode.dataset.k; b.setAttribute('aria-pressed', o[k] === b.dataset.t)}); $$('[data-l]', d).forEach(b => b.setAttribute('aria-pressed', o.full === b.dataset.l * 60)); $('#own', d).textContent = foreign([o.a, o.b]) };
   d.oninput = e => { if (e.target.name === 'len') { const v = Math.round(+e.target.value); o.full = v >= 1 && v <= 60 ? v * 60 : 600; p() } if (e.target.matches('.tf')) $$('[data-q]', e.target.nextElementSibling).forEach(b => b.hidden = !b.dataset.q.includes(e.target.value.trim().toLowerCase())) };
   d.onclick = e => { const b = e.target.closest('button'); if (e.target === d || (b && 'x' in b.dataset)) return d.close(); if (!b) return; if (b.dataset.t) { const k = b.parentNode.dataset.k, x = k === 'a' ? 'b' : 'a'; if (o[x] === b.dataset.t) o[x] = o[k]; o[k] = b.dataset.t; p() } else if (b.dataset.l) { o.full = b.dataset.l * 60; $('[name=len]', d).value = ''; p() } };
   $('form', d).onsubmit = e => { e.preventDefault(); begin({ ...o, shotOn: e.target.sh.checked, toOn: e.target.to.checked }, $('.btn.red', d)).then(ok => ok && d.open && d.close()) }; p(); d.showModal();
@@ -227,6 +242,8 @@ export function route(again) {
 }
 let pressed = null;
 document.addEventListener('click', e => {
+  const an = e.target.closest('[data-answer]'); if (an) return answer(an);
+  if (e.target.closest('[data-erase]')) { const x = G(); return pop('<span><b>Delete this game?</b><small>It disappears from every record and stat, also for the other team. This can\'t be undone.</small></span>', [['Delete', () => removeGame(x, () => { api.refresh(); go('games') })], ['Keep it', () => { }]]) }
   const b = e.target.closest('[data-game],[data-newgame],[data-start],[data-star],[data-fixit],[data-team],[data-player],[data-cup],[data-share],[data-carry]'); if (!b) return;
   for (const k of ['team', 'player', 'cup']) if (b.dataset[k]) { pressed = k === 'player' ? $('.jersey', b) : k === 'team' && b.matches('.tc') ? b : null; return go(k + '/' + b.dataset[k]) }
   if ('share' in b.dataset) return hook.share(G()); if (b.dataset.carry) { const x = D.find(b.dataset.carry); return x && setup(x) }
@@ -244,7 +261,7 @@ const CALM = ['home', 'games', 'stats', 'teams', 'team', 'player', 'cups', 'cup'
 export function redraw() { const v = core.view; if (!core.up || $('#sheet').open || main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return; const y = scrollY, x = $$('.scroll', main).map(e => e.scrollLeft); if (pages[v].leave) pages[v].leave(); aim(v, ...parts().slice(1)); venue = null; reel = []; main.innerHTML = pages[v].html(); pages[v].enter && pages[v].enter(); $('.hero')?.classList.remove('first'); $$('.scroll', main).forEach((e, i) => e.scrollLeft = x[i] || 0); scrollTo(0, y); if (onscroll) onscroll() }
 let sig = '', late = true; // late: a form that was opened before its team or tournament had arrived
 api.on.change = liveId => {
-  strip(); links(); const now = [D.store.state, me.id, D.teams.map(t => t.id + t.n + t.c + t.mine + t.men.map(m => m.name + m.no)), D.games.map(g => g.id + g.ver).sort(), D.waiting().map(g => g.id), D.cups.map(c => c.n + JSON.stringify(c.fix.map(f => [f.a, f.b, f.gid, f.at, !!f.live])))].join('|'), first = sig === ''; if (now === sig) return; sig = now;
+  strip(); links(); const now = [D.store.state, me.id, D.teams.map(t => t.id + t.n + t.c + t.mine + t.men.map(m => m.name + m.no)), D.games.map(g => g.id + g.ver + g.ok).sort(), D.asked().map(x => x.id), D.store.mail, D.waiting().map(g => g.id), D.cups.map(c => c.n + c.ask + '/' + c.no + JSON.stringify(c.fix.map(f => [f.a, f.b, f.gid, f.at, !!f.live])))].join('|'), first = sig === ''; if (now === sig) return; sig = now;
   if (CALM.includes(core.view)) redraw(); else if (core.view === 'game') { const [, id] = location.hash.split('/'); if (!ctx.game && find(id)) redraw(); else gk = '' } else if (D.store.state === 'ok' && (core.view === 'score' && ctx.score === null || /^#new-(team|cup)\//.test(location.hash) && late)) { late = false; route(true) }
   if (D.store.state === 'ok') late = false;
 };
@@ -258,8 +275,10 @@ addEventListener('hashchange', () => route()); addEventListener('resize', () => 
 addEventListener('pointermove', e => { if (venue) { venue.mx = e.clientX / innerWidth - .5; venue.my = e.clientY / innerHeight - .5 } if (A) { A.mx = e.clientX / innerWidth - .5; A.my = e.clientY / innerHeight - .5 } }, { passive: true });
 export function links() {
   const one = (n, i) => `<a href="#${n[0]}" data-in="${n[2]}">${i && n[0] === 'cups' ? 'Cups' : n[1]}</a>`; $('#nav').innerHTML = NAV.map(n => one(n)).join(''); $('#tabs').innerHTML = one(['home', 'Home', 'home'], 1) + NAV.slice(0, 4).map(n => one(n, 1)).join('');
-  const u = $('#me'); u.href = me.in ? '#account' : '#login'; u.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M4 21c.6-4.6 3.8-7 8-7s7.4 2.4 8 7"/></svg><span>${me.in ? esc(me.name.split(' ')[0]) : 'Log in'}</span>`; here();
+  const u = $('#me'); u.href = me.in ? '#account' : '#login'; u.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M4 21c.6-4.6 3.8-7 8-7s7.4 2.4 8 7"/></svg><span>${me.in ? esc(me.name.split(' ')[0]) : 'Log in'}</span>${D.asked().length ? `<i class="dot" title="Waiting for your answer">${D.asked().length}</i>` : ''}`; mailOn(); here();
 }
+/* what needs email is only offered once the site can send it */
+export const mailOn = () => $$('[data-mail]').forEach(x => x.hidden = !D.store.mail);
 const here = () => { $$('[data-in]').forEach(a => a.dataset.in.split(' ').includes(core.view) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); for (const n of ['#nav', '#tabs']) ink($(n), $(n + ' [aria-current]')) };
 export function start() {
   api.first(); late = D.store.state !== 'ok'; links(); strip(); route(); document.fonts.load('800 60px Mona').then(() => { here(); if (venue) venue.key = ''; body.classList.add('ready'); setTimeout(paintBg, 60); setTimeout(loadCourt, 2600) }); raf = requestAnimationFrame(frame);

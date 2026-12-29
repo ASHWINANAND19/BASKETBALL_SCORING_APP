@@ -1,6 +1,6 @@
 /* Teams, games and tournaments, as the server last sent them. Every number on the site is counted from the plays of each game. */
 export const teams = [], games = [], open = [], cups = []; // games = finished, open = still being played
-export const store = { state: 'wait', skew: 0, me: null };
+export const store = { state: 'wait', skew: 0, me: null, mail: false };
 export const team = id => teams.find(t => t.id === id);
 export const find = id => open.find(g => g.id === id) || games.find(g => g.id === id);
 export const when = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
@@ -35,9 +35,11 @@ export function settle(cup) { if (cup.format === 'knockout') cup.fix.filter(f =>
 /* a running game saves every 20 seconds, so one that has gone quiet isn't live any more */
 const QUIET = g => g.on ? 5 * 60e3 : 30 * 60e3;
 const wide = e => Array.isArray(e) ? { t: e[0], k: e[1], s: e[2], w: e[3], p: e[5] ? e[4] : 0, ...(e[4] ? { v: e[4], made: !!e[5] } : {}), ...(e[7] != null ? { x: e[6], y: e[7] } : {}) } : e; // finished games come with short plays
+/* a game or tournament counts once every owner in it agreed: ask = still to answer, no = said no */
+const agree = x => { const id = store.me && store.me.id, a = x.ask || [], n = x.no || []; x.ok = !a.length && !n.length; x.asks = !!id && a.includes(id); x.part = !!id && (x.own || []).includes(id) };
 function shape(g) {
   if (Array.isArray(g.ev[0])) g.ev = g.ev.map(wide);
-  g.live = !g.done && (g.ev.length > 0 || g.T > 0) && now() - g.saved < QUIET(g); g.date = g.ended ? day(g.ended) : 'Today'; g.ago = -(g.ended || g.saved); g.mine = !!store.me && g.owner === store.me.id;
+  g.live = !g.done && (g.ev.length > 0 || g.T > 0) && now() - g.saved < QUIET(g); g.date = g.ended ? day(g.ended) : 'Today'; g.ago = -(g.ended || g.saved); g.mine = !!store.me && g.owner === store.me.id; agree(g);
   g.now = g.now || (() => g.hand ? g.T : g.ot ? g.full : g.on ? Math.min(g.full, g.T + Math.max(0, now() - g.saved) / 1000) : g.T); return g;
 }
 export function place(g) { // a game changes in place, so a page that shows it keeps showing it
@@ -50,17 +52,20 @@ export const putCup = c => { const x = into(cups, fixes(c)); link(); return x },
 export const lose = (l, id) => { const i = l.findIndex(x => x.id === id); if (i >= 0) l.splice(i, 1) };
 /* tie everything together: whose it is, and which game belongs to which place in a tournament */
 export function link() {
-  const id = store.me && store.me.id; [teams, cups].forEach(l => { l.forEach(x => x.mine = !!id && x.owner === id); l.sort((a, b) => b.mine - a.mine) }); [...open, ...games].forEach(shape);
+  const id = store.me && store.me.id; [teams, cups].forEach(l => { l.forEach(x => { x.mine = !!id && x.owner === id; if (l === cups) agree(x) }); l.sort((a, b) => b.mine - a.mine) }); [...open, ...games].forEach(shape);
   for (const c of cups) for (const f of c.fix) { const g = f.gid && find(f.gid); f.game = g && g.done ? g : null; f.live = g && g.live ? g : null; f.wait = g && !g.done ? g : null }
 }
 /* hold = ids of games this device is still sending: what we have here is newer */
 export function load(d, hold = () => false) {
-  store.skew = d.now - Date.now(); store.me = d.me; teams.splice(0, 1e9, ...d.teams); const keep = [...open, ...games].filter(g => hold(g.id)), old = new Map([...open, ...games].map(g => [g.id, g])); open.length = games.length = 0;
+  store.skew = d.now - Date.now(); store.me = d.me; store.mail = !!d.mail; teams.splice(0, 1e9, ...d.teams); const keep = [...open, ...games].filter(g => hold(g.id)), old = new Map([...open, ...games].map(g => [g.id, g])); open.length = games.length = 0;
   for (const g of d.games) if (!hold(g.id)) { const was = old.get(g.id); place(!was ? g : was.ver > g.ver ? was : Object.assign(was, g)) } // an answer can be older than what we saved meanwhile
  ; keep.forEach(place); cups.splice(0, 1e9, ...d.cups.map(fixes)); link(); store.state = 'ok';
 }
-export const lives = () => open.filter(g => g.live).sort((a, b) => b.saved - a.saved), waiting = () => open.filter(g => g.mine).sort((a, b) => b.saved - a.saved);
-export const list = () => [...games].sort((x, y) => x.ago - y.ago);
+export const lives = () => open.filter(g => g.live && !(g.no || []).length).sort((a, b) => b.saved - a.saved), waiting = () => open.filter(g => g.mine).sort((a, b) => b.saved - a.saved);
+/* games that don't count yet are only shown to those who are part of them */
+export const quiet = () => games.filter(g => !g.ok && g.mine).sort((x, y) => x.ago - y.ago), asked = () => [...cups.filter(c => c.asks), ...[...open, ...games].filter(g => g.asks && !cups.some(c => c.id === g.cup && c.asks))];
+export const seen = () => cups.filter(c => c.ok || c.mine || c.part);
+export const list = () => games.filter(g => g.ok).sort((x, y) => x.ago - y.ago);
 export const star = () => lives()[0] || list()[0] || null; // the game on the big screen
 export const of = id => list().filter(g => g.a.id === id || g.b.id === id);
 /* a team that has been deleted lives on in its games */
@@ -68,7 +73,7 @@ export const teamOf = id => { const t = team(id); if (t) return t; const g = of(
 /* one player: by team and key, so a new number or a new place in the team changes nothing */
 export const manOf = (id, k) => { const t = teamOf(id); if (!t) return null; const m = t.men.find(m => m.k === k); if (m) return { t, m }; for (const g of of(id)) { const m = (g.a.id === id ? g.a : g.b).men.find(m => m.k === k); if (m) return { t, m, left: true } } return null };
 
-export function record(id, pool = games) { const o = { w: 0, l: 0, d: 0, pf: 0, pa: 0, form: [] }; for (const g of [...pool].sort((x, y) => x.ago - y.ago)) { const i = g.a.id === id ? 0 : g.b.id === id ? 1 : -1; if (i < 0) continue; const s = score(g), w = winner(g); o.pf += s[i]; o.pa += s[1 - i]; if (w < 0) { o.d++; continue } const W = w === i; W ? o.w++ : o.l++; o.form.push(W) } o.n = o.w + o.l + o.d; o.avg = o.n ? o.pf / o.n : 0; return o }
+export function record(id, pool = games.filter(g => g.ok)) { const o = { w: 0, l: 0, d: 0, pf: 0, pa: 0, form: [] }; for (const g of [...pool].sort((x, y) => x.ago - y.ago)) { const i = g.a.id === id ? 0 : g.b.id === id ? 1 : -1; if (i < 0) continue; const s = score(g), w = winner(g); o.pf += s[i]; o.pa += s[1 - i]; if (w < 0) { o.d++; continue } const W = w === i; W ? o.w++ : o.l++; o.form.push(W) } o.n = o.w + o.l + o.d; o.avg = o.n ? o.pf / o.n : 0; return o }
 /* one line for every game in which match(player, team) is true for someone */
 export function total(match, pool = list()) {
   const o = zero(); o.best = 0; o.w = 0; o.log = [];
